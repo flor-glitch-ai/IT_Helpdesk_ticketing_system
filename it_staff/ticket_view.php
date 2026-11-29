@@ -141,6 +141,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $pdo->commit();
 
+            if (!empty($ticket['requester_id']) && (int) $ticket['requester_id'] !== $userId) {
+                notify_user(
+                    $pdo,
+                    (int) $ticket['requester_id'],
+                    'Ticket assigned',
+                    $ticket['ticket_number'] . ' has been assigned to ' . ($user['name'] ?? 'IT Staff')
+                );
+            }
+            log_audit($pdo, $userId, 'Ticket claimed', $ticket['ticket_number']);
+
             flash('success', 'You have successfully claimed this ticket.');
 
             redirect('ticket_view.php?id=' . $ticketId);
@@ -208,6 +218,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $pdo->commit();
 
+                if (!empty($ticket['requester_id']) && (int) $ticket['requester_id'] !== $userId) {
+                    notify_user(
+                        $pdo,
+                        (int) $ticket['requester_id'],
+                        'Ticket status changed',
+                        $ticket['ticket_number'] . ' is now ' . $newStatus
+                    );
+                }
+                log_audit($pdo, $userId, 'Ticket status updated', $ticket['ticket_number'] . ' -> ' . $newStatus);
+
                 flash('success', 'Ticket status updated successfully.');
 
                 redirect('ticket_view.php?id=' . $ticketId);
@@ -254,6 +274,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $userId,
                 $comment
             ]);
+
+            if (!empty($ticket['requester_id']) && (int) $ticket['requester_id'] !== $userId) {
+                notify_user(
+                    $pdo,
+                    (int) $ticket['requester_id'],
+                    'Ticket update',
+                    'A new comment was added to ' . $ticket['ticket_number']
+                );
+            }
+            log_audit($pdo, $userId, 'Ticket comment', $ticket['ticket_number']);
 
             flash('success', 'Your comment has been sent.');
 
@@ -302,23 +332,43 @@ $commentStmt = $pdo->prepare("
 $commentStmt->execute([$ticketId]);
 $comments = $commentStmt->fetchAll();
 
-// Get ticket history.
+// Get ticket history (resolve numeric assignee IDs to user names).
 $historyStmt = $pdo->prepare("
     SELECT
         h.*,
-        CONCAT(u.first_name, ' ', u.last_name) AS changed_by_name
+        CONCAT(u.first_name, ' ', u.last_name) AS changed_by_name,
+        CONCAT_WS(' ', uo.first_name, uo.last_name) AS old_name,
+        CONCAT_WS(' ', un.first_name, un.last_name) AS new_name
     FROM ticket_history h
-    LEFT JOIN users u ON u.id = h.changed_by
+    LEFT JOIN users u  ON u.id = h.changed_by
+    LEFT JOIN users uo ON h.field_changed = 'assigned_to' AND h.old_value REGEXP '^[0-9]+$' AND uo.id = CAST(h.old_value AS UNSIGNED)
+    LEFT JOIN users un ON h.field_changed = 'assigned_to' AND h.new_value REGEXP '^[0-9]+$' AND un.id = CAST(h.new_value AS UNSIGNED)
     WHERE h.ticket_id = ?
-    ORDER BY h.created_at DESC
+    ORDER BY h.created_at DESC, h.id DESC
 ");
 
 $historyStmt->execute([$ticketId]);
 $historyRecords = $historyStmt->fetchAll();
 
+$formatHistoryVal = static function (array $item, string $side): string {
+    $raw = $item[$side . '_value'] ?? null;
+    $name = trim((string) ($item[$side . '_name'] ?? ''));
+    if ($item['field_changed'] === 'assigned_to') {
+        if ($raw === null || $raw === '') {
+            return 'Unassigned';
+        }
+        return $name !== '' ? $name : (string) $raw;
+    }
+    return ($raw === null || $raw === '') ? '—' : (string) $raw;
+};
+
 $isAssignedToMe = (int)($ticket['assigned_to'] ?? 0) === $userId;
 $isUnassigned = $ticket['assigned_to'] === null;
 $isCompleted = in_array($ticket['status'], ['Resolved', 'Closed'], true);
+
+$attStmt = $pdo->prepare('SELECT id, file_name, created_at FROM ticket_attachments WHERE ticket_id = ? ORDER BY created_at DESC');
+$attStmt->execute([$ticketId]);
+$attachments = $attStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $pageTitle = 'Ticket Details';
 
@@ -357,7 +407,7 @@ require __DIR__ . '/../includes/header.php';
                     </span>
                 </div>
 
-                <div class="description"><?= nl2br(e($ticket['description'])) ?></div>
+                <div class="description"><?= e($ticket['description']) ?></div>
             </div>
 
             <!-- Conversation -->
@@ -448,8 +498,8 @@ require __DIR__ . '/../includes/header.php';
                                     <tr>
                                         <td><strong><?= e($history['changed_by_name'] ?? 'Unknown') ?></strong></td>
                                         <td><?= e(ucwords(str_replace('_', ' ', $history['field_changed']))) ?></td>
-                                        <td><?= e($history['old_value'] ?? '—') ?></td>
-                                        <td><?= e($history['new_value'] ?? '—') ?></td>
+                                        <td><?= e($formatHistoryVal($history, 'old')) ?></td>
+                                        <td><?= e($formatHistoryVal($history, 'new')) ?></td>
                                         <td><?= e(date('M j, Y g:i A', strtotime($history['created_at']))) ?></td>
                                     </tr>
                                 <?php endforeach; ?>
@@ -534,7 +584,7 @@ require __DIR__ . '/../includes/header.php';
                         <button
                             type="submit"
                             class="btn primary full"
-                            onclick="return confirm('Do you want to claim this ticket?');"
+                            data-confirm="Do you want to claim this ticket?"
                         >
                             Claim This Ticket
                         </button>
@@ -573,6 +623,22 @@ require __DIR__ . '/../includes/header.php';
                     <p class="muted">
                         Assigned to <?= e($ticket['assignee']) ?>.
                     </p>
+                <?php endif; ?>
+            </div>
+
+            <div class="form-card">
+                <h3>Attachments</h3>
+                <?php if (!$attachments): ?>
+                    <p class="muted">No files attached.</p>
+                <?php else: ?>
+                    <div class="attachment-list">
+                        <?php foreach ($attachments as $att): ?>
+                            <a href="/erp-helpdesk/download_attachment.php?id=<?= (int) $att['id'] ?>" class="attachment-link">
+                                <span><?= e($att['file_name']) ?></span>
+                                <small>Download</small>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
                 <?php endif; ?>
             </div>
 

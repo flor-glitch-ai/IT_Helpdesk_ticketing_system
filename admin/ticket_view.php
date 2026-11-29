@@ -222,6 +222,10 @@ $staffQuery = $pdo->prepare("
 $staffQuery->execute([$currentAssigned ?? 0]);
 $staff = $staffQuery->fetchAll(PDO::FETCH_ASSOC);
 
+$attQuery = $pdo->prepare('SELECT id, file_name, created_at FROM ticket_attachments WHERE ticket_id = ? ORDER BY created_at DESC');
+$attQuery->execute([$id]);
+$attachments = $attQuery->fetchAll(PDO::FETCH_ASSOC);
+
 /** Friendly rendering of a history value (assignee IDs → names). */
 $historyValue = static function (array $item, string $side): string {
     $raw  = $item[$side . '_value'] ?? null;
@@ -413,6 +417,22 @@ require __DIR__ . '/../includes/header.php';
 
                     <button type="submit" class="btn primary full">Save Changes</button>
                 </form>
+            </div>
+
+            <div class="form-card">
+                <h3>Attachments</h3>
+                <?php if (!$attachments): ?>
+                    <p class="muted">No files attached.</p>
+                <?php else: ?>
+                    <div class="attachment-list">
+                        <?php foreach ($attachments as $att): ?>
+                            <a href="/erp-helpdesk/download_attachment.php?id=<?= (int) $att['id'] ?>" class="attachment-link">
+                                <span><?= e($att['file_name']) ?></span>
+                                <small>Download</small>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </div>
 
         </aside>

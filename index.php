@@ -1,3 +1,4 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
-redirect(current_user() ? 'dashboard.php' : 'login.php');
+$user = current_user();
+redirect($user ? role_dashboard_path($user) : '/erp-helpdesk/login.php');

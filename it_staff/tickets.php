@@ -72,151 +72,163 @@ $pageTitle = 'Ticket Management';
 require __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="welcome-row">
-    <div>
-        <h2>Support Tickets</h2>
-        <p class="muted">
-            Manage your assigned tickets and review requests awaiting assignment.
-        </p>
-    </div>
-</div>
+<div class="staff-page">
 
-<div class="stats-grid">
-
-    <div class="stat-card">
-        <span class="stat-icon blue">▤</span>
+    <div class="welcome-row">
         <div>
-            <small>My Assigned Tickets</small>
-            <strong><?= (int)($stats['total'] ?? 0) ?></strong>
+            <h2>Support Tickets</h2>
+            <p class="muted">
+                Manage your assigned tickets and review requests awaiting assignment.
+            </p>
         </div>
     </div>
 
-    <div class="stat-card">
-        <span class="stat-icon amber">◷</span>
+    <div class="staff-stats-grid" style="margin-bottom:20px;">
+
+        <div class="staff-stat-card">
+            <div class="staff-stat-top">
+                <span>My Assigned</span>
+                <span class="staff-stat-icon" aria-hidden="true">▤</span>
+            </div>
+            <h3><?= (int)($stats['total'] ?? 0) ?></h3>
+            <p>Tickets assigned to you</p>
+        </div>
+
+        <div class="staff-stat-card">
+            <div class="staff-stat-top">
+                <span>Active</span>
+                <span class="staff-stat-icon" aria-hidden="true">◷</span>
+            </div>
+            <h3><?= (int)($stats['active'] ?? 0) ?></h3>
+            <p>Assigned and in progress</p>
+        </div>
+
+        <div class="staff-stat-card">
+            <div class="staff-stat-top">
+                <span>Resolved / Closed</span>
+                <span class="staff-stat-icon" aria-hidden="true">✓</span>
+            </div>
+            <h3><?= (int)($stats['resolved'] ?? 0) ?></h3>
+            <p>Completed tickets</p>
+        </div>
+
+        <div class="staff-stat-card">
+            <div class="staff-stat-top">
+                <span>Critical</span>
+                <span class="staff-stat-icon" aria-hidden="true">!</span>
+            </div>
+            <h3><?= (int)($stats['critical'] ?? 0) ?></h3>
+            <p>Urgent assigned issues</p>
+        </div>
+
+    </div>
+
+    <?php if ($unassigned > 0): ?>
+        <div class="staff-system-overview" style="margin-bottom:24px;">
+            <div class="staff-system-item">
+                <div class="staff-system-icon" aria-hidden="true">?</div>
+                <div>
+                    <h3><?= $unassigned ?></h3>
+                    <p>Unassigned Active Ticket(s) in Queue</p>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <div class="section-heading">
         <div>
-            <small>Active Tickets</small>
-            <strong><?= (int)($stats['active'] ?? 0) ?></strong>
+            <h2>Available Tickets</h2>
+            <p class="muted">
+                Tickets assigned to you and active tickets that have not yet been assigned.
+            </p>
         </div>
     </div>
 
-    <div class="stat-card">
-        <span class="stat-icon green">✓</span>
-        <div>
-            <small>Resolved / Closed</small>
-            <strong><?= (int)($stats['resolved'] ?? 0) ?></strong>
+    <div class="table-card">
+        <div class="table-scroll">
+
+            <table>
+                <thead>
+                    <tr>
+                        <th>Ticket No.</th>
+                        <th>Subject</th>
+                        <th>Requester</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                        <th>Assigned To</th>
+                        <th>Date Submitted</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                <?php if (!$tickets): ?>
+                    <tr>
+                        <td colspan="8" class="empty">
+                            No assigned or unassigned tickets available.
+                        </td>
+                    </tr>
+                <?php endif; ?>
+
+                <?php foreach ($tickets as $ticket): ?>
+                    <tr>
+
+                        <td class="ticket-no">
+                            <?= e($ticket['ticket_number']) ?>
+                        </td>
+
+                        <td>
+                            <strong><?= e($ticket['title']) ?></strong>
+                            <?php if (!empty($ticket['category'])): ?>
+                                <small class="table-sub">
+                                    <?= e($ticket['category']) ?>
+                                </small>
+                            <?php endif; ?>
+                        </td>
+
+                        <td>
+                            <?= e($ticket['requester'] ?? 'Unknown') ?>
+                        </td>
+
+                        <td>
+                            <span class="priority <?= e(strtolower($ticket['priority'])) ?>">
+                                <?= e($ticket['priority']) ?>
+                            </span>
+                        </td>
+
+                        <td>
+                            <span class="status <?= e(strtolower(str_replace([' ', '_'], '-', $ticket['status']))) ?>">
+                                <?= e($ticket['status']) ?>
+                            </span>
+                        </td>
+
+                        <td>
+                            <?= e($ticket['assignee'] ?: 'Unassigned') ?>
+                        </td>
+
+                        <td>
+                            <?= e(date('M j, Y', strtotime($ticket['created_at']))) ?>
+                        </td>
+
+                        <td>
+                            <a
+                                class="text-link"
+                                href="ticket_view.php?id=<?= (int)$ticket['id'] ?>"
+                            >
+                                Open →
+                            </a>
+                        </td>
+
+                    </tr>
+                <?php endforeach; ?>
+
+                </tbody>
+            </table>
+
         </div>
     </div>
 
-    <div class="stat-card">
-        <span class="stat-icon red">!</span>
-        <div>
-            <small>Critical Tickets</small>
-            <strong><?= (int)($stats['critical'] ?? 0) ?></strong>
-        </div>
-    </div>
-
-</div>
-
-<div class="stats-grid">
-    <div class="stat-card">
-        <span class="stat-icon amber">!</span>
-        <div>
-            <small>Unassigned Tickets</small>
-            <strong><?= $unassigned ?></strong>
-        </div>
-    </div>
-</div>
-
-<div class="section-heading">
-    <div>
-        <h2>Available Tickets</h2>
-        <p class="muted">
-            Tickets assigned to you and active tickets that have not yet been assigned.
-        </p>
-    </div>
-</div>
-
-<div class="table-card">
-    <div class="table-scroll">
-
-        <table>
-            <thead>
-                <tr>
-                    <th>Ticket No.</th>
-                    <th>Subject</th>
-                    <th>Requester</th>
-                    <th>Priority</th>
-                    <th>Status</th>
-                    <th>Assigned To</th>
-                    <th>Date Submitted</th>
-                    <th>Action</th>
-                </tr>
-            </thead>
-
-            <tbody>
-
-            <?php if (!$tickets): ?>
-                <tr>
-                    <td colspan="8" class="empty">
-                        No assigned or unassigned tickets available.
-                    </td>
-                </tr>
-            <?php endif; ?>
-
-            <?php foreach ($tickets as $ticket): ?>
-                <tr>
-
-                    <td class="ticket-no">
-                        <?= e($ticket['ticket_number']) ?>
-                    </td>
-
-                    <td>
-                        <strong><?= e($ticket['title']) ?></strong>
-                        <small class="table-sub">
-                            <?= e($ticket['category'] ?? '') ?>
-                        </small>
-                    </td>
-
-                    <td>
-                        <?= e($ticket['requester'] ?? 'Unknown') ?>
-                    </td>
-
-                    <td>
-                        <span class="priority <?= e(strtolower($ticket['priority'])) ?>">
-                            <?= e($ticket['priority']) ?>
-                        </span>
-                    </td>
-
-                    <td>
-                        <span class="status">
-                            <?= e($ticket['status']) ?>
-                        </span>
-                    </td>
-
-                    <td>
-                        <?= e($ticket['assignee'] ?: 'Unassigned') ?>
-                    </td>
-
-                    <td>
-                        <?= e(date('M j, Y', strtotime($ticket['created_at']))) ?>
-                    </td>
-
-                    <td>
-                        <a
-                            class="text-link"
-                            href="ticket_view.php?id=<?= (int)$ticket['id'] ?>"
-                        >
-                            Open
-                        </a>
-                    </td>
-
-                </tr>
-            <?php endforeach; ?>
-
-            </tbody>
-        </table>
-
-    </div>
 </div>
 
 <?php require __DIR__ . '/../includes/footer.php'; ?>

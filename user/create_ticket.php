@@ -76,6 +76,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             } while ($check->fetchColumn());
 
+            $slaHours = max(1, (int) get_system_setting($pdo, 'default_sla_hours', '24'));
+
             $stmt = $pdo->prepare("
                 INSERT INTO tickets (
                     ticket_number,
@@ -86,10 +88,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     status,
                     requester_id,
                     assigned_to,
+                    sla_deadline,
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, 'Submitted', ?, NULL, NOW(), NOW())
+                VALUES (?, ?, ?, ?, ?, 'Submitted', ?, NULL, DATE_ADD(NOW(), INTERVAL ? HOUR), NOW(), NOW())
             ");
 
             $stmt->execute([
@@ -98,10 +101,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $description,
                 $category,
                 $priority,
-                (int)$user['id']
+                (int)$user['id'],
+                $slaHours
             ]);
 
             $ticketId = (int)$pdo->lastInsertId();
+
+            if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                $uploadErr = handle_ticket_attachment_upload($pdo, $ticketId, (int) $user['id'], $_FILES['attachment']);
+                if ($uploadErr !== null) {
+                    flash('warning', 'Ticket created, but attachment was skipped: ' . $uploadErr);
+                }
+            }
+
+            notify_user($pdo, (int) $user['id'], 'Ticket submitted', 'Your ticket ' . $ticketNumber . ' has been received.');
+            notify_admins($pdo, 'New ticket submitted', $ticketNumber . ': ' . $title, (int) $user['id']);
+            log_audit($pdo, (int)$user['id'], 'Ticket created', $ticketNumber);
 
             flash(
                 'success',
@@ -155,7 +170,7 @@ require __DIR__ . '/../includes/header.php';
         </div>
     <?php endif; ?>
 
-    <form method="POST" class="form-stack">
+    <form method="POST" enctype="multipart/form-data" class="form-stack">
 
         <input
             type="hidden"
@@ -221,6 +236,11 @@ require __DIR__ . '/../includes/header.php';
                 required
                 placeholder="Describe your issue. Include any error messages and explain when the problem started."
             ><?= e($_POST['description'] ?? '') ?></textarea>
+        </label>
+
+        <label>
+            Attachment (Optional — JPG, PNG, PDF, DOC, TXT, CSV, XLSX up to 5 MB)
+            <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.doc,.docx,.csv,.xlsx">
         </label>
 
         <div class="form-actions">

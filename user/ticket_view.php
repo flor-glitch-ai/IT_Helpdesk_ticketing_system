@@ -48,51 +48,99 @@ if (!$ticket) {
 
 $error = '';
 
-// Process user comment.
+// Process user comment or satisfaction rating.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     verify_csrf();
 
-    $comment = trim($_POST['comment'] ?? '');
+    $action = $_POST['action'] ?? 'comment';
 
-    if ($ticket['status'] === 'Closed') {
-        $error = 'This ticket is already closed. You cannot add a comment.';
-    } elseif ($comment === '') {
-        $error = 'Please enter a comment before submitting.';
-    } elseif (strlen($comment) > 5000) {
-        $error = 'Your comment must not exceed 5,000 characters.';
+    if ($action === 'rate') {
+        $rating   = filter_var($_POST['rating'] ?? 0, FILTER_VALIDATE_INT);
+        $feedback = trim($_POST['feedback'] ?? '');
+
+        if (!in_array($ticket['status'], ['Resolved', 'Closed'], true)) {
+            $error = 'You can only rate resolved or closed tickets.';
+        } elseif (!$rating || $rating < 1 || $rating > 5) {
+            $error = 'Please select a rating between 1 and 5.';
+        } else {
+            $dup = $pdo->prepare('SELECT id FROM satisfaction_ratings WHERE ticket_id = ? AND user_id = ? LIMIT 1');
+            $dup->execute([$ticketId, $userId]);
+            if ($dup->fetchColumn()) {
+                $error = 'You have already rated this ticket.';
+            } else {
+                $pdo->prepare('INSERT INTO satisfaction_ratings (ticket_id, user_id, rating, feedback) VALUES (?, ?, ?, ?)')
+                    ->execute([$ticketId, $userId, $rating, $feedback]);
+                log_audit($pdo, $userId, 'Ticket rated', $ticket['ticket_number'] . " ($rating/5)");
+                flash('success', 'Thank you for your feedback!');
+                redirect('ticket_view.php?id=' . $ticketId);
+            }
+        }
     } else {
+        $comment = trim($_POST['comment'] ?? '');
 
-        try {
+        if ($ticket['status'] === 'Closed') {
+            $error = 'This ticket is already closed. You cannot add a comment.';
+        } elseif ($comment === '') {
+            $error = 'Please enter a comment before submitting.';
+        } elseif (strlen($comment) > 5000) {
+            $error = 'Your comment must not exceed 5,000 characters.';
+        } else {
 
-            $insert = $pdo->prepare("
-                INSERT INTO ticket_comments (
-                    ticket_id,
-                    user_id,
-                    comment,
-                    created_at
-                )
-                VALUES (?, ?, ?, NOW())
-            ");
+            try {
 
-            $insert->execute([
-                $ticketId,
-                $userId,
-                $comment
-            ]);
+                $insert = $pdo->prepare("
+                    INSERT INTO ticket_comments (
+                        ticket_id,
+                        user_id,
+                        comment,
+                        created_at
+                    )
+                    VALUES (?, ?, ?, NOW())
+                ");
 
-            flash('success', 'Your comment has been submitted successfully.');
+                $insert->execute([
+                    $ticketId,
+                    $userId,
+                    $comment
+                ]);
 
-            redirect('ticket_view.php?id=' . $ticketId);
+                if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                    $uploadErr = handle_ticket_attachment_upload($pdo, $ticketId, $userId, $_FILES['attachment']);
+                    if ($uploadErr !== null) {
+                        flash('warning', 'Comment saved, but attachment was skipped: ' . $uploadErr);
+                    }
+                }
 
-        } catch (Throwable $exception) {
+                if (!empty($ticket['assigned_to']) && (int) $ticket['assigned_to'] !== $userId) {
+                    notify_user($pdo, (int) $ticket['assigned_to'], 'New user comment', 'Requester commented on ' . $ticket['ticket_number']);
+                } else {
+                    notify_admins($pdo, 'New user comment', 'Requester commented on ' . $ticket['ticket_number'], $userId);
+                }
 
-            error_log($exception->getMessage());
+                flash('success', 'Your comment has been submitted successfully.');
 
-            $error = 'Unable to submit your comment. Please try again.';
+                redirect('ticket_view.php?id=' . $ticketId);
+
+            } catch (Throwable $exception) {
+
+                error_log($exception->getMessage());
+
+                $error = 'Unable to submit your comment. Please try again.';
+            }
         }
     }
 }
+
+// Get ticket attachments.
+$attStmt = $pdo->prepare('SELECT id, file_name, created_at FROM ticket_attachments WHERE ticket_id = ? ORDER BY created_at DESC');
+$attStmt->execute([$ticketId]);
+$attachments = $attStmt->fetchAll(PDO::FETCH_ASSOC);
+
+// Get existing satisfaction rating.
+$ratStmt = $pdo->prepare('SELECT rating, feedback, created_at FROM satisfaction_ratings WHERE ticket_id = ? AND user_id = ? LIMIT 1');
+$ratStmt->execute([$ticketId, $userId]);
+$existingRating = $ratStmt->fetch(PDO::FETCH_ASSOC);
 
 // Get ticket comments.
 $commentStmt = $pdo->prepare("
@@ -145,7 +193,7 @@ require __DIR__ . '/../includes/header.php';
                     </span>
                 </div>
 
-                <div class="description"><?= nl2br(e($ticket['description'])) ?></div>
+                <div class="description"><?= e($ticket['description']) ?></div>
             </div>
 
             <div class="form-card">
@@ -177,8 +225,9 @@ require __DIR__ . '/../includes/header.php';
                 </div>
 
                 <?php if ($ticket['status'] !== 'Closed'): ?>
-                    <form method="POST" class="form-stack comment-form">
+                    <form method="POST" enctype="multipart/form-data" class="form-stack comment-form">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <input type="hidden" name="action" value="comment">
 
                         <label>
                             Add a comment
@@ -191,6 +240,11 @@ require __DIR__ . '/../includes/header.php';
                             ></textarea>
                         </label>
 
+                        <label>
+                            Attach File (Optional)
+                            <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.doc,.docx,.csv,.xlsx">
+                        </label>
+
                         <div class="form-actions">
                             <button type="submit" class="btn primary">Send Comment</button>
                         </div>
@@ -201,6 +255,52 @@ require __DIR__ . '/../includes/header.php';
                     </div>
                 <?php endif; ?>
             </div>
+
+            <?php if (in_array($ticket['status'], ['Resolved', 'Closed'], true)): ?>
+                <div class="form-card">
+                    <div class="card-heading">
+                        <div>
+                            <h2>Service Satisfaction Rating</h2>
+                            <p>Rate your support experience for this ticket.</p>
+                        </div>
+                    </div>
+
+                    <?php if ($existingRating): ?>
+                        <div class="alert success" style="margin-bottom:0;">
+                            You rated this ticket <strong><?= (int) $existingRating['rating'] ?> / 5</strong>.
+                            <?php if (!empty($existingRating['feedback'])): ?>
+                                — "<?= e($existingRating['feedback']) ?>"
+                            <?php endif; ?>
+                        </div>
+                    <?php else: ?>
+                        <form method="POST" class="form-stack">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="rate">
+
+                            <label>
+                                Rating
+                                <select name="rating" required>
+                                    <option value="">Select Rating</option>
+                                    <option value="5">5 — Excellent</option>
+                                    <option value="4">4 — Good</option>
+                                    <option value="3">3 — Average</option>
+                                    <option value="2">2 — Poor</option>
+                                    <option value="1">1 — Very Poor</option>
+                                </select>
+                            </label>
+
+                            <label>
+                                Feedback (Optional)
+                                <textarea name="feedback" rows="3" placeholder="Share any feedback about how your issue was handled..."></textarea>
+                            </label>
+
+                            <div class="form-actions">
+                                <button type="submit" class="btn primary">Submit Rating</button>
+                            </div>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
 
         </div>
 
@@ -248,6 +348,22 @@ require __DIR__ . '/../includes/header.php';
                     <span>Last Updated</span>
                     <strong><?= e(date('M j, Y g:i A', strtotime($ticket['updated_at']))) ?></strong>
                 </div>
+            </div>
+
+            <div class="form-card">
+                <h3>Attachments</h3>
+                <?php if (!$attachments): ?>
+                    <p class="muted">No files attached.</p>
+                <?php else: ?>
+                    <div class="attachment-list">
+                        <?php foreach ($attachments as $att): ?>
+                            <a href="/erp-helpdesk/download_attachment.php?id=<?= (int) $att['id'] ?>" class="attachment-link">
+                                <span><?= e($att['file_name']) ?></span>
+                                <small>Download</small>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
             </div>
 
         </aside>

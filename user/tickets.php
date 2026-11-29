@@ -7,6 +7,10 @@ require_login();
 $pdo = db();
 $user = current_user();
 
+/* =========================================
+   ACCESS CONTROL
+========================================= */
+
 $role = strtolower(str_replace(
     [' ', '-'],
     '_',
@@ -18,177 +22,496 @@ if ($role !== 'user') {
     exit('Access denied.');
 }
 
-$userId = (int)$user['id'];
+$userId = (int) $user['id'];
 
-$stmt = $pdo->prepare("
+/* =========================================
+   FILTER INPUTS
+========================================= */
+
+$search = trim($_GET['search'] ?? '');
+$statusFilter = strtolower(trim($_GET['status'] ?? ''));
+$priorityFilter = strtolower(trim($_GET['priority'] ?? ''));
+$sort = $_GET['sort'] ?? 'newest';
+
+$allowedStatuses = [
+    'open',
+    'pending',
+    'reviewed',
+    'assigned',
+    'in_progress',
+    'resolved',
+    'closed'
+];
+
+$allowedPriorities = [
+    'low',
+    'medium',
+    'high',
+    'critical'
+];
+
+if (!in_array($statusFilter, $allowedStatuses, true)) {
+    $statusFilter = '';
+}
+
+if (!in_array($priorityFilter, $allowedPriorities, true)) {
+    $priorityFilter = '';
+}
+
+if (!in_array($sort, ['newest', 'oldest'], true)) {
+    $sort = 'newest';
+}
+
+/* =========================================
+   TICKET STATISTICS
+========================================= */
+
+$statsStmt = $pdo->prepare("
     SELECT
-        t.*,
-        CONCAT(a.first_name, ' ', a.last_name) AS assignee
-    FROM tickets t
-    LEFT JOIN users a ON a.id = t.assigned_to
-    WHERE t.requester_id = ?
-    ORDER BY t.created_at DESC
+        COUNT(*) AS total,
+        SUM(
+            CASE
+                WHEN LOWER(TRIM(status)) IN ('resolved', 'closed')
+                THEN 1
+                ELSE 0
+            END
+        ) AS completed
+    FROM tickets
+    WHERE requester_id = ?
 ");
 
-$stmt->execute([$userId]);
-$tickets = $stmt->fetchAll();
+$statsStmt->execute([$userId]);
+
+$stats = $statsStmt->fetch(PDO::FETCH_ASSOC);
+
+$totalTickets = (int) ($stats['total'] ?? 0);
+$completedTickets = (int) ($stats['completed'] ?? 0);
+$activeTickets = $totalTickets - $completedTickets;
+
+/* =========================================
+   BUILD FILTER QUERY
+========================================= */
+
+$where = ['t.requester_id = ?'];
+$params = [$userId];
+
+if ($search !== '') {
+    $where[] = "(
+        t.ticket_number LIKE ?
+        OR t.title LIKE ?
+        OR t.category LIKE ?
+    )";
+
+    $keyword = '%' . $search . '%';
+
+    $params[] = $keyword;
+    $params[] = $keyword;
+    $params[] = $keyword;
+}
+
+if ($statusFilter !== '') {
+    $where[] = "
+        LOWER(
+            REPLACE(
+                REPLACE(TRIM(t.status), ' ', '_'),
+                '-',
+                '_'
+            )
+        ) = ?
+    ";
+
+    $params[] = $statusFilter;
+}
+
+if ($priorityFilter !== '') {
+    $where[] = "LOWER(TRIM(t.priority)) = ?";
+    $params[] = $priorityFilter;
+}
+
+$orderBy = $sort === 'oldest' ? 'ASC' : 'DESC';
+
+/* =========================================
+   FETCH FILTERED TICKETS
+========================================= */
+
+$sql = "
+    SELECT
+        t.*,
+        NULLIF(
+            TRIM(CONCAT_WS(' ', a.first_name, a.last_name)),
+            ''
+        ) AS assignee
+
+    FROM tickets t
+
+    LEFT JOIN users a
+        ON a.id = t.assigned_to
+
+    WHERE " . implode(' AND ', $where) . "
+
+    ORDER BY t.created_at $orderBy, t.id $orderBy
+";
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+
+$tickets = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+$filteredCount = count($tickets);
+
+/* =========================================
+   HELPER: NORMALIZE CSS CLASSES
+========================================= */
+
+function ticket_css_class($value)
+{
+    return strtolower(
+        trim(
+            preg_replace('/[^a-zA-Z0-9]+/', '_', (string) $value),
+            '_'
+        )
+    );
+}
 
 $pageTitle = 'My Tickets';
 
 require __DIR__ . '/../includes/header.php';
 ?>
 
-<div class="user-page">
+<div class="user-page user-tickets-page">
 
-<div class="welcome-row">
-    <div>
-        <h2>My Tickets</h2>
-        <p class="muted">
-            View and track all your submitted support requests.
-        </p>
-    </div>
+    <!-- PAGE INTRODUCTION -->
+    <section class="welcome-row">
 
-    <a href="create_ticket.php" class="btn primary">
-        + Create Ticket
-    </a>
-</div>
+        <div class="tickets-intro">
+            <span class="section-label">YOUR SUPPORT PORTAL</span>
 
-<div class="stats-grid">
+            <h2>Track Your Requests</h2>
 
-    <div class="stat-card">
-        <span class="stat-icon blue">▤</span>
-        <div>
-            <small>Total Tickets</small>
-            <strong><?= count($tickets) ?></strong>
+            <p>
+                View, manage, and track the progress of your submitted
+                support requests.
+            </p>
         </div>
-    </div>
 
-    <div class="stat-card">
-        <span class="stat-icon amber">◷</span>
-        <div>
-            <small>Active Tickets</small>
-            <strong>
-                <?php
-                $active = 0;
+        <a href="create_ticket.php" class="btn primary create-ticket-btn">
+            <span aria-hidden="true">+</span>
+            Create New Ticket
+        </a>
 
-                foreach ($tickets as $ticket) {
-                    if (!in_array($ticket['status'], ['Resolved', 'Closed'], true)) {
-                        $active++;
-                    }
-                }
+    </section>
 
-                echo $active;
-                ?>
-            </strong>
+    <!-- STATISTICS -->
+    <section class="user-stats-grid">
+
+        <article class="user-stat-card">
+            <div class="user-stat-top">
+                <span>Total Tickets</span>
+                <span class="user-stat-icon" aria-hidden="true">
+                    &#9776;
+                </span>
+            </div>
+
+            <h3><?= $totalTickets ?></h3>
+            <p>All submitted support requests</p>
+        </article>
+
+        <article class="user-stat-card">
+            <div class="user-stat-top">
+                <span>Active Tickets</span>
+                <span class="user-stat-icon amber" aria-hidden="true">
+                    &#9711;
+                </span>
+            </div>
+
+            <h3><?= $activeTickets ?></h3>
+            <p>Requests not yet completed</p>
+        </article>
+
+        <article class="user-stat-card">
+            <div class="user-stat-top">
+                <span>Resolved / Closed</span>
+                <span class="user-stat-icon green" aria-hidden="true">
+                    &#10003;
+                </span>
+            </div>
+
+            <h3><?= $completedTickets ?></h3>
+            <p>Successfully completed requests</p>
+        </article>
+
+    </section>
+
+    <!-- TICKET MANAGEMENT -->
+    <section class="user-content-card">
+
+        <div class="user-card-heading">
+
+            <div>
+                <span class="section-label">TICKET MANAGEMENT</span>
+
+                <h2>All Support Requests</h2>
+
+                <p>
+                    Your ticket history and current support status.
+                </p>
+            </div>
+
+            <span class="ticket-count">
+                <?= $filteredCount ?> of <?= $totalTickets ?> tickets
+            </span>
+
         </div>
-    </div>
 
-    <div class="stat-card">
-        <span class="stat-icon green">✓</span>
-        <div>
-            <small>Resolved / Closed</small>
-            <strong>
-                <?= count($tickets) - $active ?>
-            </strong>
-        </div>
-    </div>
+        <!-- SEARCH AND FILTERS -->
+        <form method="GET" action="tickets.php" class="ticket-filter-form">
 
-</div>
+            <div class="ticket-search">
+                <input
+                    type="search"
+                    name="search"
+                    placeholder="Search ticket number, subject, or category..."
+                    value="<?= e($search) ?>"
+                    aria-label="Search tickets"
+                >
+            </div>
 
-<div class="section-heading">
-    <div>
-        <h2>All Support Requests</h2>
-        <p class="muted">
-            Your ticket history and current status.
-        </p>
-    </div>
-</div>
+            <div class="ticket-filter">
+                <select name="status" aria-label="Filter by status">
 
-<div class="table-card">
-    <div class="table-scroll">
+                    <option value="">All Statuses</option>
 
-        <table>
-            <thead>
-                <tr>
-                    <th>Ticket No.</th>
-                    <th>Subject</th>
-                    <th>Category</th>
-                    <th>Priority</th>
-                    <th>Status</th>
-                    <th>Assigned To</th>
-                    <th>Date Submitted</th>
-                    <th>Action</th>
-                </tr>
-            </thead>
+                    <?php
+                    $statusOptions = [
+                        'open' => 'Open',
+                        'pending' => 'Pending',
+                        'reviewed' => 'Reviewed',
+                        'assigned' => 'Assigned',
+                        'in_progress' => 'In Progress',
+                        'resolved' => 'Resolved',
+                        'closed' => 'Closed'
+                    ];
+                    ?>
 
-            <tbody>
-
-            <?php if (!$tickets): ?>
-                <tr>
-                    <td colspan="8" class="empty">
-                        You haven't submitted any support tickets yet.
-                        <br><br>
-                        <a href="create_ticket.php" class="text-link">
-                            Create your first ticket →
-                        </a>
-                    </td>
-                </tr>
-            <?php endif; ?>
-
-            <?php foreach ($tickets as $ticket): ?>
-                <tr>
-
-                    <td class="ticket-no">
-                        <?= e($ticket['ticket_number']) ?>
-                    </td>
-
-                    <td>
-                        <strong>
-                            <?= e($ticket['title']) ?>
-                        </strong>
-                    </td>
-
-                    <td>
-                        <?= e($ticket['category']) ?>
-                    </td>
-
-                    <td>
-                        <span class="priority <?= e(strtolower($ticket['priority'])) ?>">
-                            <?= e($ticket['priority']) ?>
-                        </span>
-                    </td>
-
-                    <td>
-                        <span class="status">
-                            <?= e($ticket['status']) ?>
-                        </span>
-                    </td>
-
-                    <td>
-                        <?= e($ticket['assignee'] ?: 'Not yet assigned') ?>
-                    </td>
-
-                    <td>
-                        <?= e(date('M j, Y', strtotime($ticket['created_at']))) ?>
-                    </td>
-
-                    <td>
-                        <a
-                            class="text-link"
-                            href="ticket_view.php?id=<?= (int)$ticket['id'] ?>"
+                    <?php foreach ($statusOptions as $value => $label): ?>
+                        <option
+                            value="<?= e($value) ?>"
+                            <?= $statusFilter === $value ? 'selected' : '' ?>
                         >
-                            View Details
-                        </a>
-                    </td>
+                            <?= e($label) ?>
+                        </option>
+                    <?php endforeach; ?>
 
-                </tr>
-            <?php endforeach; ?>
+                </select>
+            </div>
 
-            </tbody>
-        </table>
+            <div class="ticket-filter">
+                <select name="priority" aria-label="Filter by priority">
 
-    </div>
-</div>
+                    <option value="">All Priorities</option>
+
+                    <?php
+                    $priorityOptions = [
+                        'low' => 'Low',
+                        'medium' => 'Medium',
+                        'high' => 'High',
+                        'critical' => 'Critical'
+                    ];
+                    ?>
+
+                    <?php foreach ($priorityOptions as $value => $label): ?>
+                        <option
+                            value="<?= e($value) ?>"
+                            <?= $priorityFilter === $value ? 'selected' : '' ?>
+                        >
+                            <?= e($label) ?>
+                        </option>
+                    <?php endforeach; ?>
+
+                </select>
+            </div>
+
+            <div class="ticket-filter">
+                <select name="sort" aria-label="Sort tickets">
+
+                    <option value="newest"
+                        <?= $sort === 'newest' ? 'selected' : '' ?>>
+                        Newest First
+                    </option>
+
+                    <option value="oldest"
+                        <?= $sort === 'oldest' ? 'selected' : '' ?>>
+                        Oldest First
+                    </option>
+
+                </select>
+            </div>
+
+            <div class="ticket-filter-actions">
+                <button type="submit" class="btn primary">
+                    Apply
+                </button>
+
+                <a href="tickets.php" class="btn secondary">
+                    Reset
+                </a>
+            </div>
+
+        </form>
+
+        <!-- TICKETS TABLE -->
+        <div class="user-table-wrapper">
+
+            <table class="user-data-table">
+
+                <thead>
+                    <tr>
+                        <th>Ticket No.</th>
+                        <th>Subject</th>
+                        <th>Category</th>
+                        <th>Priority</th>
+                        <th>Status</th>
+                        <th>Assigned To</th>
+                        <th>Date Submitted</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                <?php if (empty($tickets)): ?>
+
+                    <tr>
+                        <td colspan="8">
+
+                            <div class="ticket-empty-state">
+
+                                <div class="empty-icon" aria-hidden="true">
+                                    &#128203;
+                                </div>
+
+                                <h3>No Tickets Found</h3>
+
+                                <p>
+                                    <?php if (
+                                        $search !== '' ||
+                                        $statusFilter !== '' ||
+                                        $priorityFilter !== ''
+                                    ): ?>
+                                        No support requests match your current filters.
+                                    <?php else: ?>
+                                        You haven't submitted any support tickets yet.
+                                    <?php endif; ?>
+                                </p>
+
+                                <?php if (
+                                    $search !== '' ||
+                                    $statusFilter !== '' ||
+                                    $priorityFilter !== ''
+                                ): ?>
+
+                                    <a href="tickets.php" class="btn secondary">
+                                        Clear Filters
+                                    </a>
+
+                                <?php else: ?>
+
+                                    <a href="create_ticket.php" class="btn primary">
+                                        Create Your First Ticket
+                                    </a>
+
+                                <?php endif; ?>
+
+                            </div>
+
+                        </td>
+                    </tr>
+
+                <?php else: ?>
+
+                    <?php foreach ($tickets as $ticket): ?>
+
+                        <?php
+                        $statusClass = ticket_css_class(
+                            $ticket['status'] ?? ''
+                        );
+
+                        $priorityClass = ticket_css_class(
+                            $ticket['priority'] ?? ''
+                        );
+
+                        $submittedDate = !empty($ticket['created_at'])
+                            ? strtotime($ticket['created_at'])
+                            : false;
+                        ?>
+
+                        <tr>
+
+                            <td>
+                                <span class="user-ticket-number">
+                                    <?= e($ticket['ticket_number'] ?? '') ?>
+                                </span>
+                            </td>
+
+                            <td>
+                                <span class="user-ticket-title">
+                                    <?= e($ticket['title'] ?? '') ?>
+                                </span>
+                            </td>
+
+                            <td>
+                                <?= e($ticket['category'] ?: 'Uncategorized') ?>
+                            </td>
+
+                            <td>
+                                <span class="priority <?= e($priorityClass) ?>">
+                                    <?= e(ucfirst($ticket['priority'] ?? 'Normal')) ?>
+                                </span>
+                            </td>
+
+                            <td>
+                                <span class="ticket-status <?= e($statusClass) ?>">
+                                    <?= e($ticket['status'] ?? 'Unknown') ?>
+                                </span>
+                            </td>
+
+                            <td>
+                                <?= e($ticket['assignee'] ?: 'Not yet assigned') ?>
+                            </td>
+
+                            <td>
+                                <?= $submittedDate
+                                    ? e(date('M j, Y', $submittedDate))
+                                    : '—' ?>
+                            </td>
+
+                            <td>
+                                <a
+                                    href="ticket_view.php?id=<?= (int) $ticket['id'] ?>"
+                                    class="user-action-link"
+                                >
+                                    View Details
+                                    <span aria-hidden="true">&rarr;</span>
+                                </a>
+                            </td>
+
+                        </tr>
+
+                    <?php endforeach; ?>
+
+                <?php endif; ?>
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <div class="ticket-table-footer">
+            Showing <?= $filteredCount ?> ticket<?= $filteredCount === 1 ? '' : 's' ?>
+        </div>
+
+    </section>
 
 </div>
 
