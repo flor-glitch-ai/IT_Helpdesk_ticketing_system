@@ -5,7 +5,7 @@ function require_login(): void
 {
     if (empty($_SESSION['user'])) {
         flash('error', 'Please log in to continue.');
-        redirect('/erp-helpdesk/login.php');
+        redirect(app_url('login.php'));
     }
 }
 

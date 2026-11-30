@@ -31,7 +31,7 @@ if (hasActiveAdmin($pdo)) {
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Admin Setup | IT Help Desk</title>
-        <link rel="stylesheet" href="/erp-helpdesk/assets/css/style.css">
+        <link rel="stylesheet" href="<?= e(app_url('assets/css/style.css')) ?>">
     </head>
     <body class="auth-body">
         <div class="form-card narrow" style="margin:80px auto; max-width:500px;">
@@ -40,7 +40,7 @@ if (hasActiveAdmin($pdo)) {
                 An active administrator account is already registered.
                 Initial setup is no longer available.
             </p>
-            <a href="/erp-helpdesk/login.php" class="btn primary">
+            <a href="<?= e(app_url('login.php')) ?>" class="btn primary">
                 Go to Login
             </a>
         </div>
@@ -156,8 +156,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ];
 
                     // Redirect to Admin Dashboard.
-                    header('Location: /erp-helpdesk/admin/dashboard.php');
-                    exit;
+                    redirect(app_url('admin/dashboard.php'));
 
                 } catch (Throwable $exception) {
 
@@ -184,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <title>Initial Admin Setup | IT Help Desk</title>
 
-    <link rel="stylesheet" href="/erp-helpdesk/assets/css/style.css">
+    <link rel="stylesheet" href="<?= e(app_url('assets/css/style.css')) ?>">
 
     <style>
         .setup-wrapper {

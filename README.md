@@ -61,11 +61,11 @@ Do not use `localhost` for DB_HOST unless MySQL is running in WSL (it should not
 Extract the ZIP in WSL, then copy the folder into Apache's document root. Example:
 
 ```bash
-sudo mkdir -p /var/www/html/erp-helpdesk
-sudo cp -r it-helpdesk-system/. /var/www/html/erp-helpdesk/
-sudo chown -R www-data:www-data /var/www/html/erp-helpdesk
-sudo find /var/www/html/erp-helpdesk -type d -exec chmod 755 {} \;
-sudo find /var/www/html/erp-helpdesk -type f -exec chmod 644 {} \;
+sudo mkdir -p /var/www/html/IT_Helpdesk_ticketing_system
+sudo cp -r IT_Helpdesk_ticketing_system/. /var/www/html/IT_Helpdesk_ticketing_system/
+sudo chown -R www-data:www-data /var/www/html/IT_Helpdesk_ticketing_system
+sudo find /var/www/html/IT_Helpdesk_ticketing_system -type d -exec chmod 755 {} \;
+sudo find /var/www/html/IT_Helpdesk_ticketing_system -type f -exec chmod 644 {} \;
 ```
 
 If your extracted folder has a different path, adjust the source path.
@@ -81,7 +81,7 @@ If already installed, do not reinstall.
 
 ## 4. Test the connection
 Open:
-`http://localhost/erp-helpdesk/test_connection.php`
+`http://localhost/IT_Helpdesk_ticketing_system/test_connection.php`
 
 You should see “Database connection successful” and the table list.
 
@@ -94,18 +94,18 @@ If it fails:
 
 ## 5. Create the first administrator
 Open:
-`http://localhost/erp-helpdesk/setup_admin.php`
+`http://localhost/IT_Helpdesk_ticketing_system/setup_admin.php`
 
 Create the administrator. This page inserts the three role names if they do not exist and creates the first admin using `password_hash()`.
 
 After successful creation, delete `setup_admin.php`:
 
 ```bash
-sudo rm /var/www/html/erp-helpdesk/setup_admin.php
+sudo rm /var/www/html/IT_Helpdesk_ticketing_system/setup_admin.php
 ```
 
 Then sign in at:
-`http://localhost/erp-helpdesk/login.php`
+`http://localhost/IT_Helpdesk_ticketing_system/login.php`
 
 ## 6. Add team members
 Sign in as administrator, open User Management, and create IT Staff and User accounts.

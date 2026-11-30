@@ -62,7 +62,7 @@
             rgba(7, 24, 43, .40),
             transparent 60%
         ),
-        url("/erp-helpdesk/assets/images/login-support.jpg")
+        url("../images/login-support.jpg")
         center / cover no-repeat;
 
     color: #ffffff;
@@ -515,7 +515,7 @@
                 rgba(8,27,49,.78),
                 rgba(16,39,68,.88)
             ),
-            url("/erp-helpdesk/assets/images/login-support.jpg")
+            url("../images/login-support.jpg")
             center / cover no-repeat;
     }
 

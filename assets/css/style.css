@@ -1111,7 +1111,7 @@ td strong {
             rgba(16, 39, 68, .82) 55%,
             rgba(25, 61, 96, .72)
         ),
-        url("/erp-helpdesk/assets/images/login-support.jpg")
+        url("../images/login-support.jpg")
         center / cover no-repeat;
 
     color: white;

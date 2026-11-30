@@ -51,7 +51,8 @@ function initNotifications() {
     const markAllBtn = document.getElementById('markAllReadBtn');
     const wrapper = document.getElementById('notifWrapper');
 
-    if (!bellBtn || !dropdown) return;
+    const endpoint = bellBtn?.dataset.notificationsUrl;
+    if (!endpoint || !dropdown) return;
 
     const csrfMeta = document.querySelector('meta[name="csrf-token"]');
     const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
@@ -79,7 +80,7 @@ function initNotifications() {
                 action: 'mark_all_read',
                 csrf_token: csrfToken
             });
-            fetch('/erp-helpdesk/api/notifications.php', {
+            fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: body.toString()
@@ -102,9 +103,9 @@ function initNotifications() {
                     csrf_token: csrfToken
                 });
                 if (navigator.sendBeacon) {
-                    navigator.sendBeacon('/erp-helpdesk/api/notifications.php', body);
+                    navigator.sendBeacon(endpoint, body);
                 } else {
-                    fetch('/erp-helpdesk/api/notifications.php', {
+                    fetch(endpoint, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                         body: body.toString(),
@@ -116,7 +117,7 @@ function initNotifications() {
     }
 
     function fetchNotifications() {
-        fetch('/erp-helpdesk/api/notifications.php')
+        fetch(endpoint)
             .then(function (r) {
                 if (!r.ok) throw new Error('Network error');
                 return r.json();

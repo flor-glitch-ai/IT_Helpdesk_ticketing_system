@@ -6,6 +6,26 @@ function e(?string $value): string
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
 
+function app_base_path(): string
+{
+    $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
+    $webDirectory = dirname($scriptName);
+    $scriptDirectory = realpath(dirname($_SERVER['SCRIPT_FILENAME'] ?? ''));
+    $projectDirectory = dirname(__DIR__);
+
+    // Remove the entry point's directory (admin, it_staff, user or api) from the URL.
+    if ($scriptDirectory !== false && dirname($scriptDirectory) === $projectDirectory) {
+        $webDirectory = dirname($webDirectory);
+    }
+
+    return str_starts_with($webDirectory, '/') ? rtrim($webDirectory, '/') : '';
+}
+
+function app_url(string $path): string
+{
+    return app_base_path() . '/' . ltrim($path, '/');
+}
+
 function redirect(string $path): void
 {
     header('Location: ' . $path);
@@ -119,9 +139,9 @@ function get_user_notifications(PDO $pdo, int $userId, int $limit = 10): array
 function resolve_notification_url(PDO $pdo, array $notification, string $role): string
 {
     $base = match ($role) {
-        'admin'    => '/erp-helpdesk/admin/',
-        'it_staff' => '/erp-helpdesk/it_staff/',
-        default    => '/erp-helpdesk/user/',
+        'admin'    => app_url('admin/'),
+        'it_staff' => app_url('it_staff/'),
+        default    => app_url('user/'),
     };
 
     $text = ($notification['title'] ?? '') . ' ' . ($notification['message'] ?? '');
@@ -135,7 +155,7 @@ function resolve_notification_url(PDO $pdo, array $notification, string $role): 
     }
 
     if (stripos($text, 'approval') !== false && $role === 'admin') {
-        return '/erp-helpdesk/admin/approvals.php';
+        return app_url('admin/approvals.php');
     }
     if (stripos($text, 'maintenance') !== false && in_array($role, ['admin', 'it_staff'], true)) {
         return $base . 'maintenance.php';
@@ -212,12 +232,12 @@ function normalized_role(?array $user = null): string
 function role_dashboard_path(?array $user = null): string
 {
     $dashboards = [
-        'admin'    => '/erp-helpdesk/admin/dashboard.php',
-        'it_staff' => '/erp-helpdesk/it_staff/dashboard.php',
-        'user'     => '/erp-helpdesk/user/dashboard.php',
+        'admin'    => app_url('admin/dashboard.php'),
+        'it_staff' => app_url('it_staff/dashboard.php'),
+        'user'     => app_url('user/dashboard.php'),
     ];
 
-    return $dashboards[normalized_role($user)] ?? '/erp-helpdesk/login.php';
+    return $dashboards[normalized_role($user)] ?? app_url('login.php');
 }
 
 function is_admin(): bool

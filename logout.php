@@ -36,5 +36,4 @@ if (ini_get('session.use_cookies')) {
 session_destroy();
 
 // Return to login page.
-header('Location: /erp-helpdesk/login.php');
-exit;
+redirect(app_url('login.php'));

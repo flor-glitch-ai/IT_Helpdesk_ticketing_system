@@ -9,6 +9,6 @@
     </main>
 </div>
 
-<script src="/erp-helpdesk/assets/js/app.js"></script>
+<script src="<?= e(app_url('assets/js/app.js')) ?>"></script>
 </body>
 </html>

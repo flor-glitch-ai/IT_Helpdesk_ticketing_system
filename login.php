@@ -8,16 +8,9 @@ require_once __DIR__ . '/includes/bootstrap.php';
  */
 function get_dashboard_path($user): ?string
 {
-    $role = strtolower(trim($user['role'] ?? ''));
-    $role = str_replace([' ', '-'], '_', $role);
-
-    $dashboards = [
-        'admin'    => '/erp-helpdesk/admin/dashboard.php',
-        'it_staff' => '/erp-helpdesk/it_staff/dashboard.php',
-        'user'     => '/erp-helpdesk/user/dashboard.php'
-    ];
-
-    return $dashboards[$role] ?? null;
+    return in_array(normalized_role($user), ['admin', 'it_staff', 'user'], true)
+        ? role_dashboard_path($user)
+        : null;
 }
 
 /**
@@ -130,10 +123,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <!-- LOGIN STYLESHEETS -->
     <link rel="stylesheet"
-          href="/erp-helpdesk/assets/css/base.css">
+          href="<?= e(app_url('assets/css/base.css')) ?>">
 
     <link rel="stylesheet"
-          href="/erp-helpdesk/assets/css/login.css">
+          href="<?= e(app_url('assets/css/login.css')) ?>">
 
 </head>
 
@@ -392,7 +385,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 
 <!-- JAVASCRIPT -->
-<script src="/erp-helpdesk/assets/js/app.js"></script>
+<script src="<?= e(app_url('assets/js/app.js')) ?>"></script>
 
 </body>
 </html>

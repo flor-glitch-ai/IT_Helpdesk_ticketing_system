@@ -633,7 +633,7 @@ require __DIR__ . '/../includes/header.php';
                 <?php else: ?>
                     <div class="attachment-list">
                         <?php foreach ($attachments as $att): ?>
-                            <a href="/erp-helpdesk/download_attachment.php?id=<?= (int) $att['id'] ?>" class="attachment-link">
+                            <a href="<?= e(app_url('downdload_attachment.php')) ?>?id=<?= (int) $att['id'] ?>" class="attachment-link">
                                 <span><?= e($att['file_name']) ?></span>
                                 <small>Download</small>
                             </a>

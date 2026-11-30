@@ -30,15 +30,15 @@ $initialNotifications = $notifUserId ? get_user_notifications($notifPdo, $notifU
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     <!-- Global shared design system -->
-    <link rel="stylesheet" href="/erp-helpdesk/assets/css/shared.css">
+    <link rel="stylesheet" href="<?= e(app_url('assets/css/shared.css')) ?>">
 
     <!-- Role-specific stylesheets -->
     <?php if ($isAdmin): ?>
-        <link rel="stylesheet" href="/erp-helpdesk/assets/css/admin.css">
+        <link rel="stylesheet" href="<?= e(app_url('assets/css/admin.css')) ?>">
     <?php elseif ($isStaff): ?>
-        <link rel="stylesheet" href="/erp-helpdesk/assets/css/it-staff.css">
+        <link rel="stylesheet" href="<?= e(app_url('assets/css/it-staff.css')) ?>">
     <?php elseif ($isUser): ?>
-        <link rel="stylesheet" href="/erp-helpdesk/assets/css/user.css">
+        <link rel="stylesheet" href="<?= e(app_url('assets/css/user.css')) ?>">
     <?php endif; ?>
 </head>
 
@@ -319,7 +319,7 @@ $initialNotifications = $notifUserId ? get_user_notifications($notifPdo, $notifU
 
             </div>
 
-            <a class="logout-link" href="/erp-helpdesk/logout.php">
+            <a class="logout-link" href="<?= e(app_url('logout.php')) ?>">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
                     <polyline points="16 17 21 12 16 7"></polyline>
@@ -362,6 +362,7 @@ $initialNotifications = $notifUserId ? get_user_notifications($notifPdo, $notifU
                         type="button"
                         class="notif-bell-btn"
                         id="notificationBellBtn"
+                        data-notifications-url="<?= e(app_url('api/notifications.php')) ?>"
                         aria-label="Notifications"
                         aria-expanded="false"
                         aria-controls="notificationDropdown"
