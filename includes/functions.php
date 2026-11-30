@@ -6,6 +6,35 @@ function e(?string $value): string
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
 
+function post_text(string $key): string
+{
+    return is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+}
+
+function text_preview(string $text, int $limit): string
+{
+    if (preg_match('/\A(.{0,' . $limit . '})./su', $text, $matches)) {
+        return $matches[1] . '…';
+    }
+    return $text;
+}
+
+function format_ticket_description(?string $description): string
+{
+    $escaped = e($description);
+    $formatted = preg_replace_callback('/\x60([^\x60\r\n]+)\x60|\*\*([^*\r\n]+)\*\*|(?<!\*)\*([^*\r\n]+)\*(?!\*)/',
+        static function (array $match): string {
+            if (isset($match[3]) && $match[3] !== '') {
+                return '<em>' . $match[3] . '</em>';
+            }
+            if (isset($match[2]) && $match[2] !== '') {
+                return '<strong>' . $match[2] . '</strong>';
+            }
+            return '<code>' . $match[1] . '</code>';
+        }, $escaped);
+    return nl2br($formatted ?? $escaped);
+}
+
 function app_base_path(): string
 {
     $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
@@ -115,9 +144,16 @@ function notify_admins(PDO $pdo, string $title, string $message, ?int $excludeUs
     }
 }
 
+function notification_visibility_condition(): string
+{
+    return normalized_role() === 'user'
+        ? " AND (title IS NULL OR (title NOT LIKE 'Knowledge Base revision %' AND title NOT LIKE 'SLA %'))"
+        : '';
+}
+
 function unread_notification_count(PDO $pdo, int $userId): int
 {
-    $stmt = $pdo->prepare('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0');
+    $stmt = $pdo->prepare('SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0' . notification_visibility_condition());
     $stmt->execute([$userId]);
     return (int) $stmt->fetchColumn();
 }
@@ -125,10 +161,11 @@ function unread_notification_count(PDO $pdo, int $userId): int
 function get_user_notifications(PDO $pdo, int $userId, int $limit = 10): array
 {
     $limit = max(1, min(100, $limit));
+    $visible = notification_visibility_condition();
     $stmt = $pdo->prepare("
         SELECT id, user_id, title, message, is_read, created_at
         FROM notifications
-        WHERE user_id = ?
+        WHERE user_id = ? $visible
         ORDER BY created_at DESC, id DESC
         LIMIT $limit
     ");
@@ -154,6 +191,12 @@ function resolve_notification_url(PDO $pdo, array $notification, string $role): 
         }
     }
 
+    if (in_array($role, ['admin', 'it_staff'], true)
+        && str_starts_with($notification['title'] ?? '', 'Knowledge Base revision ')
+        && preg_match('/\ARevision #([0-9]+):/', $notification['message'] ?? '', $revision)) {
+        return $base . 'knowledge_base.php?revision=' . (int) $revision[1];
+    }
+
     if (stripos($text, 'approval') !== false && $role === 'admin') {
         return app_url('admin/approvals.php');
     }
@@ -166,60 +209,51 @@ function resolve_notification_url(PDO $pdo, array $notification, string $role): 
 
 function get_system_setting(PDO $pdo, string $key, string $default = ''): string
 {
-    try {
-        $stmt = $pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1');
-        $stmt->execute([$key]);
-        $val = $stmt->fetchColumn();
-        return $val !== false && $val !== null ? (string) $val : $default;
-    } catch (Throwable $e) {
-        return $default;
-    }
-}
-
-function handle_ticket_attachment_upload(PDO $pdo, int $ticketId, int $userId, array $file): ?string
-{
-    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-        return null;
-    }
-    if (($file['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
-        return 'File upload failed. Please try again.';
-    }
-    if (($file['size'] ?? 0) > 5 * 1024 * 1024) {
-        return 'Attachment must not exceed 5 MB.';
-    }
-
-    $originalName = basename((string) ($file['name'] ?? 'file'));
-    $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-    $allowed = ['jpg', 'jpeg', 'png', 'gif', 'pdf', 'txt', 'doc', 'docx', 'csv', 'xlsx'];
-
-    if (!in_array($ext, $allowed, true)) {
-        return 'Invalid file type. Allowed: ' . implode(', ', $allowed) . '.';
-    }
-
-    $uploadDir = __DIR__ . '/../uploads/tickets';
-    if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true)) {
-        return 'Unable to prepare upload directory.';
-    }
-
-    $safeFilename = bin2hex(random_bytes(16)) . '.' . $ext;
-    $destPath = $uploadDir . '/' . $safeFilename;
-
-    if (!move_uploaded_file($file['tmp_name'], $destPath)) {
-        return 'Unable to save uploaded attachment.';
-    }
-
-    $stmt = $pdo->prepare('
-        INSERT INTO ticket_attachments (ticket_id, file_name, file_path, uploaded_by)
-        VALUES (?, ?, ?, ?)
-    ');
-    $stmt->execute([$ticketId, $originalName, 'uploads/tickets/' . $safeFilename, $userId]);
-
-    return null;
+    $stmt = $pdo->prepare('SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1');
+    $stmt->execute([$key]);
+    $val = $stmt->fetchColumn();
+    return $val !== false && $val !== null ? (string) $val : $default;
 }
 
 function current_user(): ?array
 {
-    return $_SESSION['user'] ?? null;
+    static $validated = false;
+    if (empty($_SESSION['user'])) {
+        return null;
+    }
+    if ($validated) {
+        return $_SESSION['user'];
+    }
+
+    $now = time();
+    $session = $_SESSION['user'];
+    if ((getenv('HELPDESK_REQUIRE_OTP') !== '1' || !empty($session['otp_verified']))
+        && $now - ($session['started_at'] ?? 0) <= 8 * 3600
+        && $now - ($session['last_activity'] ?? 0) <= 30 * 60) {
+        $stmt = db()->prepare("
+            SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, u.email, u.password, r.name AS role
+            FROM users u JOIN roles r ON r.id = u.role_id
+            WHERE u.id = ? AND u.is_active = 1
+        ");
+        $stmt->execute([(int) $session['id']]);
+        $account = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($account && in_array(normalized_role($account), ['admin', 'it_staff', 'user'], true)
+            && normalized_role($account) === normalized_role($session)
+            && hash_equals($session['password_version'] ?? '', hash('sha256', $account['password']))) {
+            $_SESSION['user']['name'] = $account['name'];
+            $_SESSION['user']['email'] = $account['email'];
+            // The background notification poll should not extend idle sessions.
+            if (basename(dirname($_SERVER['SCRIPT_NAME'] ?? '')) !== 'api') {
+                $_SESSION['user']['last_activity'] = $now;
+            }
+            $validated = true;
+            return $_SESSION['user'];
+        }
+    }
+
+    $_SESSION = [];
+    session_regenerate_id(true);
+    return null;
 }
 
 function normalized_role(?array $user = null): string
@@ -253,6 +287,23 @@ function is_staff(): bool
 function ticket_statuses(): array
 {
     return ['Submitted', 'Reviewed', 'Assigned', 'In Progress', 'Pending User', 'Resolved', 'Closed'];
+}
+
+function ticket_transition_allowed(string $from, string $to): bool
+{
+    if ($from === $to) {
+        return true;
+    }
+    $transitions = [
+        'Submitted' => ['Reviewed', 'Assigned', 'In Progress', 'Pending User', 'Resolved', 'Closed'],
+        'Reviewed' => ['Assigned', 'In Progress', 'Pending User', 'Resolved', 'Closed'],
+        'Assigned' => ['Reviewed', 'In Progress', 'Pending User', 'Resolved', 'Closed'],
+        'In Progress' => ['Assigned', 'Pending User', 'Resolved', 'Closed'],
+        'Pending User' => ['Assigned', 'In Progress', 'Resolved', 'Closed'],
+        'Resolved' => ['Submitted', 'Assigned', 'In Progress', 'Closed'],
+        'Closed' => ['Submitted', 'Assigned', 'In Progress'],
+    ];
+    return in_array($to, $transitions[$from] ?? [], true);
 }
 
 function priorities(): array

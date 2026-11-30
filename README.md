@@ -1,120 +1,51 @@
-# IT Help Desk Ticketing System
+# IT Helpdesk Ticketing System
 
-A plain PHP, HTML, CSS, and vanilla JavaScript implementation for the existing project architecture.
+PHP, PDO MySQL, Apache, and vanilla JavaScript. The application has separate Employee (`user`), IT Staff (`it_staff`), and Admin (`admin`) portals. The existing CSS and routing conventions apply under both a named Apache directory and the web root.
 
-## Architecture
-- Windows browser accesses the site.
-- Apache and PHP run inside WSL Ubuntu 20.04.
-- MySQL runs only inside VirtualBox Ubuntu 20.04.
-- PHP connects to the VirtualBox MySQL server through PDO over the network.
-- Database name: `erp_helpdesk`.
+## Start the existing WSL checkout
 
-## Included MVP features
-- Login and logout
-- First administrator setup
-- Role-based access: `admin`, `it_staff`, `user`
-- Dashboard summaries
-- Submit and view tickets
-- Ticket assignment, status and priority updates
-- Ticket comments
-- Ticket history
-- Admin account creation
-- Audit log and in-app notification records
+1. Keep the Apache symlink at `/var/www/html/IT_Helpdesk_ticketing_system` pointing to the Windows checkout under `/mnt/c/Users/Rhaiza/Documents/GitHub/IT_Helpdesk_ticketing_system`. Keep the existing Apache site and PHP configuration.
+2. Use PHP 8.1 or later with PDO MySQL, sessions, and Fileinfo. Keep the installed local `config/database.php` untracked. It must expose `db(): PDO` and point at the MySQL VM. Use the account and schema assigned to this application.
+3. From the project directory, run `php test_connection.php` to verify database access. The web diagnostic requires an Administrator session.
+4. Open [the local sign-in page](http://localhost/IT_Helpdesk_ticketing_system/login.php). Existing installations use their existing Administrator account. For a fresh empty database only, load the base schema according to [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md) and use `setup_admin.php` to initialize the roles and first administrator. Restrict both setup URLs after initialization.
 
-## Database compatibility
-This project targets the 15-table schema in `it_helpdesk_schema_no_departments.sql`:
-- roles
-- users
-- tickets
-- ticket_comments
-- ticket_attachments
-- ticket_history
-- assets
-- repair_history
-- maintenance_records
-- approvals
-- notifications
-- knowledge_base
-- satisfaction_ratings
-- audit_logs
-- system_settings
+## Enable the audited features
 
-It intentionally does not use a `departments` table.
+Use the execution order and backup procedure in [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md). Apply and verify the migrations in an isolated database before enabling flags. Set these variables for Apache PHP, and separately for any CLI jobs. Under mod_php, scoped Apache `SetEnv` directives can supply them. Under PHP-FPM, use the corresponding pool environment settings.
 
-Important column names used by the PHP code:
-- `users.id`, `first_name`, `last_name`, `email`, `password`, `role_id`, `is_active`
-- `roles.id`, `name`
-- `tickets.id`, `ticket_number`, `title`, `description`, `category`, `priority`, `status`, `requester_id`, `assigned_to`
-- `ticket_comments.id`, `ticket_id`, `user_id`, `comment`
-- `ticket_history.id`, `ticket_id`, `changed_by`, `field_changed`, `old_value`, `new_value`
+| Variable | Value and requirement |
+| --- | --- |
+| `HELPDESK_REQUIRE_OTP` | `1` after migration 002 and verified PHP mail delivery. Successful password verification then requires email OTP. |
+| `HELPDESK_MAIL_FROM` | A valid sender address authorized by the configured PHP `mail()` transport. Configure SMTP through the host mail relay. |
+| `HELPDESK_KB_APPROVAL` | `1` after migrations 003 and 008. Imported legacy articles enter the Admin review queue. |
+| `HELPDESK_TEMP_PASSWORDS` | `1` after migration 004. Administrators see new temporary passwords on a one-time response and deliver them through an approved private channel. |
+| `HELPDESK_TICKET_CONFIGURATION` | `1` after migration 005. Open **Admin → Settings** to configure categories and SLA targets. |
+| `HELPDESK_LOGIN_RATE_LIMIT` | `1` after migration 007. Enables account-and-IP and IP-only login throttling. |
+| `HELPDESK_ATTACHMENT_DIR` | Absolute private directory writable by the Apache/PHP user. Defaults to `/var/lib/it-helpdesk/attachments`. |
+| `HELPDESK_LEGACY_ATTACHMENT_DIR` | Optional private directory where verified copies of legacy ticket attachments are stored. |
+| `HELPDESK_SLA_WARNING_MINUTES` | Optional warning lead time for the SLA job. Defaults to 15 minutes. |
+| `HELPDESK_EMAIL_NOTIFICATIONS` | `1` after migration 010 to enable the scheduled notification mail job. Requires a verified mail transport. |
+| `HELPDESK_PUBLIC_URL` | Absolute HTTPS base URL used in email, including the app mount and without `login.php`. A local HTTP URL can be used with the QA mail collector. |
 
-## 1. Configure database connection
-Edit `config/database.php`:
-- `DB_HOST`: VirtualBox Ubuntu VM IP address reachable from WSL
-- `DB_NAME`: keep `erp_helpdesk`
-- `DB_USER`: MySQL user granted remote access from WSL
-- `DB_PASS`: that MySQL user's password
+Migrations 001 and 006 activate internal notes and canned responses when their tables exist. After migration 009, schedule `php bin/check_sla.php` with the application configuration at an interval shorter than the warning window. It creates in-app alerts and records one event per ticket, target, and severity.
 
-Do not use `localhost` for DB_HOST unless MySQL is running in WSL (it should not be for this project).
+After migration 010, schedule `php bin/send_notification_email.php` if email notifications are enabled. Use the migration's initial baseline to decide when to start generating email on a shared deployment. Messages contain only a sign-in link, and the job rechecks recipient permissions before sending. Configure and test the host mail relay before enabling live delivery.
 
-## 2. Copy project into WSL
-Extract the ZIP in WSL, then copy the folder into Apache's document root. Example:
+For local storage, provision the directory with permissions appropriate to the PHP service user. For example, with Apache running as `www-data`:
 
 ```bash
-sudo mkdir -p /var/www/html/IT_Helpdesk_ticketing_system
-sudo cp -r IT_Helpdesk_ticketing_system/. /var/www/html/IT_Helpdesk_ticketing_system/
-sudo chown -R www-data:www-data /var/www/html/IT_Helpdesk_ticketing_system
-sudo find /var/www/html/IT_Helpdesk_ticketing_system -type d -exec chmod 755 {} \;
-sudo find /var/www/html/IT_Helpdesk_ticketing_system -type f -exec chmod 644 {} \;
+sudo install -d -o www-data -g www-data -m 0700 /var/lib/it-helpdesk/attachments
 ```
 
-If your extracted folder has a different path, adjust the source path.
+Allow a 5 MB file plus multipart overhead in PHP's upload and POST limits. Ticket and article downloads use authorization checks and attachment responses. In a shared-database deployment, move or copy any legacy files separately and protect legacy URL paths from direct HTTP access as described in [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
 
-## 3. Check PHP modules and Apache
-```bash
-sudo apt update
-sudo apt install php libapache2-mod-php php-mysql
-sudo systemctl restart apache2
-```
+Install the scoped [Apache access rules](deploy/apache/it-helpdesk-private.conf) using the WSL commands in [DEPLOYMENT.md](DEPLOYMENT.md). Operational rollout uses the existing `it_helpdesk` schema on VirtualBox. The runbook separates the backup and isolated restore rehearsal from the approval gate for live migrations.
 
-If already installed, do not reinstall.
+## Documentation
 
-## 4. Test the connection
-Open:
-`http://localhost/IT_Helpdesk_ticketing_system/test_connection.php`
-
-You should see “Database connection successful” and the table list.
-
-If it fails:
-- Check `DB_HOST`, username, and password.
-- Check the VM MySQL service is running.
-- Check MySQL is listening on the VM network interface and TCP port 3306 is allowed.
-- Check the MySQL user is permitted to connect from the WSL network address.
-- Do not expose MySQL port 3306 to the public internet.
-
-## 5. Create the first administrator
-Open:
-`http://localhost/IT_Helpdesk_ticketing_system/setup_admin.php`
-
-Create the administrator. This page inserts the three role names if they do not exist and creates the first admin using `password_hash()`.
-
-After successful creation, delete `setup_admin.php`:
-
-```bash
-sudo rm /var/www/html/IT_Helpdesk_ticketing_system/setup_admin.php
-```
-
-Then sign in at:
-`http://localhost/IT_Helpdesk_ticketing_system/login.php`
-
-## 6. Add team members
-Sign in as administrator, open User Management, and create IT Staff and User accounts.
-
-## 7. Important notes
-- The app stores ticket categories as text in `tickets.category`; it does not require a separate categories table.
-- The app uses the status values from the revised schema: `Submitted`, `Reviewed`, `Assigned`, `In Progress`, `Pending User`, `Resolved`, `Closed`.
-- The app uses priority values: `Low`, `Medium`, `High`, `Critical`.
-- The setup assumes the 15-table schema was imported successfully. If your actual database still has the earlier five-table schema (`user_id`, `category_id`, `subject`, `status` values such as `Open`), do not run this code until the schema is aligned.
-- `test_connection.php` should be deleted after testing.
-- Set appropriate upload limits and validate uploaded files before implementing attachments. This MVP does not yet expose file upload forms.
-- Use HTTPS and stronger deployment security before production use.
+- [Deployment checklist](DEPLOYMENT.md)
+- [Feature audit](FEATURE_AUDIT.md)
+- [Implementation report](IMPLEMENTATION_REPORT.md)
+- [Test report](TEST_REPORT.md)
+- [Database migrations](DATABASE_MIGRATIONS.md)
+- [Role permissions](ROLE_PERMISSIONS.md)

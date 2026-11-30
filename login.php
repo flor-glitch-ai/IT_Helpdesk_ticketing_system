@@ -2,6 +2,8 @@
 <?php
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/login_verification.php';
+require_once __DIR__ . '/includes/temporary_passwords.php';
 
 /**
  * Get the correct dashboard based on the user's role.
@@ -42,65 +44,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     verify_csrf();
 
-    $email = trim($_POST['email'] ?? '');
+    $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
     $password = $_POST['password'] ?? '';
+    try {
+        if (!login_attempt_allowed(db(), $email)) {
+            http_response_code(429);
+            header('Retry-After: 300');
+            $error = 'Too many sign-in attempts. Try again in a few minutes.';
+        }
+    } catch (Throwable $exception) {
+        http_response_code(503);
+        error_log('Login throttling unavailable.');
+        $error = 'Sign-in is temporarily unavailable.';
+    }
+    if ($error === '') {
 
-    $stmt = db()->prepare("
-        SELECT
-            u.id,
-            CONCAT(u.first_name, ' ', u.last_name) AS full_name,
-            u.email,
-            u.password,
-            r.name AS role
-        FROM users u
-        LEFT JOIN roles r ON r.id = u.role_id
-        WHERE u.email = ?
-          AND u.is_active = 1
-        LIMIT 1
-    ");
+        $stmt = db()->prepare("
+            SELECT
+                u.id,
+                CONCAT(u.first_name, ' ', u.last_name) AS full_name,
+                u.email,
+                u.password,
+                r.name AS role" . temporary_password_select() . "
+            FROM users u
+            LEFT JOIN roles r ON r.id = u.role_id
+            WHERE u.email = ?
+              AND u.is_active = 1
+            LIMIT 1
+        ");
 
-    $stmt->execute([$email]);
+        $stmt->execute([$email]);
 
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if ($user && password_verify($password, $user['password'])) {
+        if ($user && is_string($password) && !str_contains($password, "\0")
+            && password_verify($password, $user['temporary_hash'] ?? $user['password'])) {
 
-        $dashboard = get_dashboard_path($user);
+            $dashboard = get_dashboard_path($user);
 
-        if ($dashboard === null) {
+            if ($dashboard === null) {
 
-            $error = 'Invalid account role. Contact your administrator.';
+                $error = 'Invalid account role. Contact your administrator.';
+
+            } elseif (login_otp_required()) {
+                try {
+                    $challenge = bin2hex(random_bytes(32));
+                    $error = issue_login_code(db(), (int) $user['id'], $user['email'], $challenge) ?? '';
+                    if ($error === '') {
+                        session_regenerate_id(true);
+                        $_SESSION['pending_login'] = [
+                            'id' => (int) $user['id'],
+                            'challenge' => $challenge,
+                            'started_at' => time(),
+                            'password_version' => temporary_password_version($user),
+                        ];
+                        redirect(app_url('verify_login.php'));
+                    }
+                } catch (Throwable $exception) {
+                    error_log('Login verification is unavailable.');
+                    $error = 'Verification is unavailable. Contact your administrator.';
+                }
+            } else {
+                complete_login($user);
+            }
 
         } else {
 
-            /* Regenerate session ID after successful authentication. */
-            session_regenerate_id(true);
+            $error = 'Incorrect email or password, or inactive account.';
 
-            /* Store authenticated user information. */
-            $_SESSION['user'] = [
-                'id'    => (int) $user['id'],
-                'name'  => $user['full_name'],
-                'email' => $user['email'],
-                'role'  => $user['role']
-            ];
-
-            /* Record login activity. */
-            log_audit(
-                db(),
-                (int) $user['id'],
-                'Login',
-                'User logged in.'
-            );
-
-            /* Redirect according to account role. */
-            header('Location: ' . $dashboard);
-            exit;
         }
-
-    } else {
-
-        $error = 'Incorrect email or password, or inactive account.';
-
     }
 }
 

@@ -5,7 +5,7 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
-if (empty($_SESSION['user'])) {
+if (current_user() === null) {
     http_response_code(401);
     echo json_encode(['error' => 'Unauthorized']);
     exit;
@@ -29,11 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'mark_read') {
         $notifId = filter_var($_POST['id'] ?? 0, FILTER_VALIDATE_INT);
         if ($notifId) {
-            $stmt = $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?');
+            $stmt = $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?' . notification_visibility_condition());
             $stmt->execute([$notifId, $userId]);
         }
     } elseif ($action === 'mark_all_read') {
-        $stmt = $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0');
+        $stmt = $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0' . notification_visibility_condition());
         $stmt->execute([$userId]);
     }
 }

@@ -3,6 +3,11 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/admin_helpers.php';
 
 require_admin();
+require_once __DIR__ . '/../includes/knowledge_workflow.php';
+if (knowledge_workflow_enabled()) {
+    require __DIR__ . '/../includes/knowledge_workflow_page.php';
+    return;
+}
 
 $pdo       = db();
 $user      = current_user();
@@ -185,7 +190,7 @@ require __DIR__ . '/../includes/header.php';
                     <tr>
                         <td>
                             <strong><?= e($art['title']) ?></strong>
-                            <small class="table-sub"><?= e(mb_strimwidth((string) $art['content'], 0, 100, '...')) ?></small>
+                            <small class="table-sub"><?= e(text_preview((string) $art['content'], 100)) ?></small>
                         </td>
                         <td><span class="admin-role-badge"><?= e($art['category'] ?: 'Other') ?></span></td>
                         <td><?= e(trim($art['author'] ?? '') ?: 'Admin') ?></td>

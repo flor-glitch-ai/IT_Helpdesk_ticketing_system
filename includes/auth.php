@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 function require_login(): void
 {
-    if (empty($_SESSION['user'])) {
+    if (current_user() === null) {
         flash('error', 'Please log in to continue.');
         redirect(app_url('login.php'));
     }

@@ -1,6 +1,7 @@
 
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/ticket_configuration.php';
 
 require_login();
 
@@ -22,15 +23,10 @@ $pageTitle = 'Create Ticket';
 
 $error = '';
 
-$categories = [
-    'Hardware',
-    'Software',
-    'Network',
-    'Account Access',
-    'Email',
-    'Printer',
-    'Other'
-];
+$configurationEnabled = ticket_configuration_enabled();
+$categories = $configurationEnabled
+    ? $pdo->query('SELECT name FROM ticket_categories WHERE is_active ORDER BY name')->fetchAll(PDO::FETCH_COLUMN)
+    : ['Hardware', 'Software', 'Network', 'Account Access', 'Email', 'Printer', 'Other'];
 
 $priorities = [
     'Low',
@@ -43,13 +39,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     verify_csrf();
 
-    $title = trim($_POST['title'] ?? '');
-    $description = trim($_POST['description'] ?? '');
-    $category = trim($_POST['category'] ?? '');
-    $priority = trim($_POST['priority'] ?? '');
+    $title = post_text('title');
+    $description = post_text('description');
+    $category = post_text('category');
+    $priority = post_text('priority');
 
     if ($title === '' || $description === '') {
         $error = 'Please complete the ticket subject and description.';
+    } elseif (strlen($description) > 60000) {
+        $error = 'The description must be under 60,000 bytes.';
     } elseif (strlen($title) > 150) {
         $error = 'The subject must not exceed 150 characters.';
     } elseif (!in_array($category, $categories, true)) {
@@ -78,6 +76,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $slaHours = max(1, (int) get_system_setting($pdo, 'default_sla_hours', '24'));
 
+            $resolution = $configurationEnabled ? ticket_sla_threshold($pdo, $priority, 'resolution') : null;
+            $response = $configurationEnabled ? ticket_sla_threshold($pdo, $priority, 'response') : null;
+            $resolutionMinutes = $resolution ?? ($slaHours * 60);
+            $pdo->beginTransaction();
+            if ($configurationEnabled) {
+                $active = $pdo->prepare('SELECT id FROM ticket_categories WHERE name = ? AND is_active = 1 FOR UPDATE');
+                $active->execute([$category]);
+                if (!$active->fetchColumn()) {
+                    $pdo->rollBack();
+                    flash('error', 'That category is no longer available.');
+                    redirect('create_ticket.php');
+                }
+            }
             $stmt = $pdo->prepare("
                 INSERT INTO tickets (
                     ticket_number,
@@ -92,7 +103,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     created_at,
                     updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, 'Submitted', ?, NULL, DATE_ADD(NOW(), INTERVAL ? HOUR), NOW(), NOW())
+                VALUES (?, ?, ?, ?, ?, 'Submitted', ?, NULL, DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW(), NOW())
             ");
 
             $stmt->execute([
@@ -102,16 +113,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $category,
                 $priority,
                 (int)$user['id'],
-                $slaHours
+                $resolutionMinutes
             ]);
 
             $ticketId = (int)$pdo->lastInsertId();
+            if ($response !== null && $resolution !== null) {
+                $pdo->prepare('INSERT INTO ticket_sla_targets (ticket_id, response_due_at, resolution_due_at)
+                    SELECT id, DATE_ADD(created_at, INTERVAL ? MINUTE), sla_deadline FROM tickets WHERE id = ?')
+                    ->execute([$response, $ticketId]);
+            }
+            $pdo->commit();
+            $uploadErr = null;
 
             if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
                 $uploadErr = handle_ticket_attachment_upload($pdo, $ticketId, (int) $user['id'], $_FILES['attachment']);
-                if ($uploadErr !== null) {
-                    flash('warning', 'Ticket created, but attachment was skipped: ' . $uploadErr);
-                }
             }
 
             notify_user($pdo, (int) $user['id'], 'Ticket submitted', 'Your ticket ' . $ticketNumber . ' has been received.');
@@ -119,15 +134,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             log_audit($pdo, (int)$user['id'], 'Ticket created', $ticketNumber);
 
             flash(
-                'success',
-                'Your support ticket has been submitted successfully. Ticket No: ' . $ticketNumber
+                $uploadErr ? 'warning' : 'success',
+                'Your support ticket has been submitted. Ticket No: ' . $ticketNumber
+                    . ($uploadErr ? ' Attachment skipped: ' . $uploadErr : '')
             );
 
             redirect('ticket_view.php?id=' . $ticketId);
 
         } catch (Throwable $exception) {
 
-            error_log($exception->getMessage());
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Ticket submission failed.');
 
             $error = 'Unable to submit your ticket. Please try again.';
         }
@@ -186,7 +205,7 @@ require __DIR__ . '/../includes/header.php';
                 name="title"
                 maxlength="150"
                 required
-                value="<?= e($_POST['title'] ?? '') ?>"
+                value="<?= e(post_text('title')) ?>"
                 placeholder="Example: Unable to connect to the internet"
             >
         </label>
@@ -229,19 +248,24 @@ require __DIR__ . '/../includes/header.php';
 
         <label>
             Description
-
+            <small>Formatting supports **bold**, *italic*, and `code`.</small>
             <textarea
                 name="description"
                 rows="7"
                 required
                 placeholder="Describe your issue. Include any error messages and explain when the problem started."
-            ><?= e($_POST['description'] ?? '') ?></textarea>
+            ><?= e(post_text('description')) ?></textarea>
         </label>
 
         <label>
-            Attachment (Optional — JPG, PNG, PDF, DOC, TXT, CSV, XLSX up to 5 MB)
-            <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.doc,.docx,.csv,.xlsx">
+            Attachment (Optional — Images, PDF, DOC, TXT, LOG, CSV, XLSX up to 5 MB)
+            <input type="file" data-attachment-input name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.log,.doc,.docx,.csv,.xlsx">
         </label>
+        <div class="form-actions" data-attachment-controls hidden>
+            <span role="status" data-attachment-name>Drop a file on the file input or browse.</span>
+            <button type="button" class="btn secondary" data-remove-attachment hidden>Remove File</button>
+        </div>
+        <img class="attachment-preview" data-attachment-preview alt="Selected attachment preview" hidden>
 
         <div class="form-actions">
             <a href="dashboard.php" class="btn secondary">

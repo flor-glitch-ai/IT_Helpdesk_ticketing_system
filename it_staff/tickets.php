@@ -1,6 +1,7 @@
 
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/ticket_configuration.php';
 
 require_login();
 
@@ -20,30 +21,67 @@ if ($role !== 'it_staff') {
 
 $userId = (int)$user['id'];
 
-// Get assigned tickets and unassigned active tickets.
+$search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$status = is_string($_GET['status'] ?? null) ? $_GET['status'] : '';
+$queue = is_string($_GET['queue'] ?? null) ? $_GET['queue'] : '';
+$sort = is_string($_GET['sort'] ?? null) ? $_GET['sort'] : '';
+$queueOptions = ['unassigned' => 'Unassigned', 'mine' => 'Assigned to Me', 'high' => 'High Priority'];
+$sortOptions = ['priority' => 'Priority', 'newest' => 'Newest', 'oldest' => 'Oldest'];
+
+$where = ["(t.assigned_to = ? OR (t.assigned_to IS NULL AND t.status NOT IN ('Resolved', 'Closed')))"];
+$params = [$userId];
+if ($queue === 'unassigned') {
+    $where[] = 't.assigned_to IS NULL';
+} elseif ($queue === 'mine') {
+    $where[] = 't.assigned_to IS NOT NULL';
+} elseif ($queue === 'high') {
+    $where[] = "t.priority IN ('High', 'Critical')";
+}
+if (in_array($status, ticket_statuses(), true)) {
+    $where[] = 't.status = ?';
+    $params[] = $status;
+}
+if ($search !== '') {
+    $term = '%' . $search . '%';
+    $where[] = '(t.ticket_number LIKE ? OR t.title LIKE ? OR t.category LIKE ?)';
+    array_push($params, $term, $term, $term);
+}
+$condition = implode(' AND ', $where);
+$count = $pdo->prepare("SELECT COUNT(*) FROM tickets t WHERE $condition");
+$count->execute($params);
+$perPage = 20;
+$totalPages = max(1, (int) ceil((int) $count->fetchColumn() / $perPage));
+$page = max(1, min($totalPages, filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1));
+$offset = ($page - 1) * $perPage;
+$order = match ($sort) {
+    'newest' => 't.created_at DESC, t.id DESC',
+    'oldest' => 't.created_at ASC, t.id ASC',
+    default => "FIELD(t.priority, 'Critical', 'High', 'Medium', 'Low'), t.created_at DESC, t.id DESC",
+};
+$pageUrl = static fn(int $number): string => '?' . http_build_query([
+    'q' => $search, 'status' => $status, 'queue' => $queue, 'sort' => $sort, 'page' => $number,
+]);
+$slaJoin = ticket_configuration_enabled() ? 'LEFT JOIN ticket_sla_targets sla ON sla.ticket_id = t.id' : '';
+$responseDue = $slaJoin ? "CASE WHEN t.status NOT IN ('Resolved', 'Closed')
+    AND NOT EXISTS (SELECT 1 FROM ticket_comments c WHERE c.ticket_id = t.id AND c.user_id <> t.requester_id)
+    THEN sla.response_due_at END" : 'NULL';
+$resolutionDue = $slaJoin ? "CASE WHEN t.status NOT IN ('Resolved', 'Closed')
+    AND NOT EXISTS (SELECT 1 FROM ticket_history h WHERE h.ticket_id = t.id AND h.field_changed = 'status'
+        AND h.new_value IN ('Resolved', 'Closed'))
+    THEN COALESCE(sla.resolution_due_at, t.sla_deadline) END"
+    : "CASE WHEN t.status NOT IN ('Resolved', 'Closed') THEN t.sla_deadline END";
 $stmt = $pdo->prepare("
-    SELECT
-        t.*,
-        CONCAT(u.first_name, ' ', u.last_name) AS requester,
-        CONCAT(a.first_name, ' ', a.last_name) AS assignee
+    SELECT t.*, CONCAT_WS(' ', u.first_name, u.last_name) AS requester,
+           CONCAT_WS(' ', a.first_name, a.last_name) AS assignee,
+           TIMESTAMPDIFF(SECOND, NOW(), ($responseDue)) AS response_seconds,
+           TIMESTAMPDIFF(SECOND, NOW(), ($resolutionDue)) AS resolution_seconds
     FROM tickets t
     LEFT JOIN users u ON u.id = t.requester_id
     LEFT JOIN users a ON a.id = t.assigned_to
-    WHERE t.assigned_to = ?
-       OR (
-            t.assigned_to IS NULL
-            AND t.status NOT IN ('Resolved', 'Closed')
-       )
-    ORDER BY
-        CASE WHEN t.priority = 'Critical' THEN 1
-             WHEN t.priority = 'High' THEN 2
-             WHEN t.priority = 'Medium' THEN 3
-             ELSE 4
-        END,
-        t.created_at DESC
+    $slaJoin
+    WHERE $condition ORDER BY $order LIMIT $perPage OFFSET $offset
 ");
-
-$stmt->execute([$userId]);
+$stmt->execute($params);
 $tickets = $stmt->fetchAll();
 
 // Ticket statistics.
@@ -144,6 +182,29 @@ require __DIR__ . '/../includes/header.php';
         </div>
     </div>
 
+    <section class="form-card">
+        <form method="get" class="filter-bar">
+            <label>Search<input type="search" name="q" value="<?= e($search) ?>"></label>
+            <label>Queue<select name="queue">
+                <option value="">All Queues</option>
+                <?php foreach ($queueOptions as $value => $label): ?>
+                    <option value="<?= e($value) ?>" <?= $queue === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
+            </select></label>
+            <label>Status<select name="status">
+                <option value="">All Statuses</option>
+                <?php foreach (ticket_statuses() as $option): ?>
+                    <option value="<?= e($option) ?>" <?= $status === $option ? 'selected' : '' ?>><?= e($option) ?></option>
+                <?php endforeach; ?>
+            </select></label>
+            <label>Sort<select name="sort">
+                <?php foreach ($sortOptions as $value => $label): ?>
+                    <option value="<?= e($value) ?>" <?= $sort === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                <?php endforeach; ?>
+            </select></label>
+            <button class="btn primary">Filter Tickets</button>
+        </form>
+    </section>
     <div class="table-card">
         <div class="table-scroll">
 
@@ -201,6 +262,14 @@ require __DIR__ . '/../includes/header.php';
                             <span class="status <?= e(strtolower(str_replace([' ', '_'], '-', $ticket['status']))) ?>">
                                 <?= e($ticket['status']) ?>
                             </span>
+                            <?php foreach (['Response' => 'response_seconds', 'Resolution' => 'resolution_seconds'] as $label => $field): ?>
+                                <?php if ($ticket[$field] !== null): ?>
+                                    <?php $seconds = (int) $ticket[$field]; ?>
+                                    <small class="table-sub" data-sla-seconds="<?= $seconds ?>" data-sla-label="<?= e($label) ?>">
+                                        <?= e($label) ?> <?= $seconds <= 0 ? 'overdue' : 'due in ' . (int) ceil($seconds / 60) . ' min' ?>
+                                    </small>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
                         </td>
 
                         <td>
@@ -225,6 +294,7 @@ require __DIR__ . '/../includes/header.php';
 
                 </tbody>
             </table>
+            <?php require __DIR__ . '/../includes/ticket_pagination.php'; ?>
 
         </div>
     </div>

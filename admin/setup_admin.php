@@ -1,4 +1,3 @@
-
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 
@@ -7,22 +6,21 @@ $pdo = db();
 $error = '';
 $setupAllowed = false;
 
-// Check whether an active administrator already exists.
-function hasActiveAdmin(PDO $pdo): bool
+// Check whether an administrator already exists.
+function hasExistingAdmin(PDO $pdo): bool
 {
     $stmt = $pdo->query("
         SELECT COUNT(*)
         FROM users u
         INNER JOIN roles r ON r.id = u.role_id
-        WHERE LOWER(r.name) = 'admin'
-          AND u.is_active = 1
+        WHERE LOWER(TRIM(r.name)) = 'admin'
     ");
 
     return (int)$stmt->fetchColumn() > 0;
 }
 
-// Stop setup if an active administrator already exists.
-if (hasActiveAdmin($pdo)) {
+// Stop setup if an administrator already exists.
+if (hasExistingAdmin($pdo)) {
     http_response_code(403);
     ?>
     <!DOCTYPE html>
@@ -37,7 +35,7 @@ if (hasActiveAdmin($pdo)) {
         <div class="form-card narrow" style="margin:80px auto; max-width:500px;">
             <h2>Administrator Already Exists</h2>
             <p class="muted">
-                An active administrator account is already registered.
+                An administrator account is already registered.
                 Initial setup is no longer available.
             </p>
             <a href="<?= e(app_url('login.php')) ?>" class="btn primary">
@@ -54,7 +52,7 @@ if (hasActiveAdmin($pdo)) {
 $roleStmt = $pdo->prepare("
     SELECT id
     FROM roles
-    WHERE LOWER(name) = 'admin'
+    WHERE LOWER(TRIM(name)) = 'admin'
     LIMIT 1
 ");
 
@@ -74,8 +72,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
 
     // Recheck before creating the account.
-    if (hasActiveAdmin($pdo)) {
-        $error = 'An active administrator account already exists.';
+    if (hasExistingAdmin($pdo)) {
+        $error = 'An administrator account already exists.';
     } else {
 
         $firstName = trim($_POST['first_name'] ?? '');
@@ -115,9 +113,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->beginTransaction();
 
                     // Recheck inside the transaction.
-                    if (hasActiveAdmin($pdo)) {
+                    if (hasExistingAdmin($pdo)) {
                         throw new RuntimeException(
-                            'An active administrator account already exists.'
+                            'An administrator account already exists.'
                         );
                     }
 
@@ -363,7 +361,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <p class="setup-note">
             This page is only for initial administrator setup.
-            Once an active administrator exists, this setup page will be blocked.
+            Once an administrator exists, this setup page will be blocked.
         </p>
 
     </div>

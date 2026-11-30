@@ -19,11 +19,40 @@ function initializeApp() {
         });
     }
 
-    document.querySelectorAll('[data-confirm]').forEach(function (element) {
-        element.addEventListener('click', function (event) {
-            if (!window.confirm(element.getAttribute('data-confirm'))) {
-                event.preventDefault();
+    const confirmDialog = document.getElementById('confirmActionDialog');
+    let confirmTrigger;
+    const closeConfirmation = function (confirmed) {
+        const trigger = confirmTrigger;
+        confirmTrigger = null;
+        confirmDialog.close();
+        document.body.classList.remove('dialog-open');
+        if (trigger) {
+            trigger.focus();
+            if (confirmed) trigger.form.requestSubmit(trigger);
+        }
+    };
+    if (confirmDialog?.showModal) {
+        confirmDialog.addEventListener('cancel', function (event) {
+            event.preventDefault();
+            closeConfirmation(false);
+        });
+        confirmDialog.querySelector('form').addEventListener('submit', function (event) {
+            event.preventDefault();
+            closeConfirmation(event.submitter?.value === 'confirm');
+        });
+    }
+    document.querySelectorAll('[data-confirm]').forEach(function (button) {
+        button.addEventListener('click', function (event) {
+            if (!confirmDialog?.showModal || !button.form) {
+                if (!window.confirm(button.dataset.confirm)) event.preventDefault();
+                return;
             }
+            event.preventDefault();
+            if (confirmDialog.open) return;
+            confirmTrigger = button;
+            confirmDialog.querySelector('[data-confirm-message]').textContent = button.dataset.confirm;
+            confirmDialog.showModal();
+            document.body.classList.add('dialog-open');
         });
     });
 
@@ -40,7 +69,108 @@ function initializeApp() {
         });
     });
 
+    document.querySelectorAll('[data-copy-input]').forEach(function (button) {
+        button.addEventListener('click', async function () {
+            const input = document.getElementById(button.dataset.copyInput);
+            const status = button.parentElement.querySelector('[data-copy-status]');
+            try {
+                await navigator.clipboard.writeText(input.value);
+                status.textContent = 'Copied.';
+            } catch {
+                input.type = 'text';
+                input.focus();
+                input.select();
+                status.textContent = 'Copy the selected password.';
+            }
+        });
+    });
+
+    const attachmentInput = document.querySelector('[data-attachment-input]');
+    const attachmentControls = document.querySelector('[data-attachment-controls]');
+    if (attachmentInput && attachmentControls) {
+        const filename = attachmentControls.querySelector('[data-attachment-name]');
+        const remove = attachmentControls.querySelector('[data-remove-attachment]');
+        const preview = document.querySelector('[data-attachment-preview]');
+        let previewUrl;
+        attachmentControls.hidden = false;
+        attachmentInput.addEventListener('dragover', event => event.preventDefault());
+        attachmentInput.addEventListener('drop', function (event) {
+            event.preventDefault();
+            if (event.dataTransfer.files.length !== 1) {
+                filename.textContent = 'Drop one file at a time.';
+                return;
+            }
+            attachmentInput.files = event.dataTransfer.files;
+            attachmentInput.dispatchEvent(new Event('change'));
+        });
+        attachmentInput.addEventListener('change', function () {
+            const file = attachmentInput.files[0];
+            filename.textContent = file ? file.name + ' (' + Math.ceil(file.size / 1024) + ' KB)' : 'Drop a file on the file input or browse.';
+            remove.hidden = !file;
+            if (previewUrl) {
+                URL.revokeObjectURL(previewUrl);
+                previewUrl = undefined;
+            }
+            if (preview && file && ['image/jpeg', 'image/png', 'image/gif'].includes(file.type)) {
+                previewUrl = URL.createObjectURL(file);
+                preview.src = previewUrl;
+                preview.hidden = false;
+            } else if (preview) {
+                preview.removeAttribute('src');
+                preview.hidden = true;
+            }
+        });
+        remove.addEventListener('click', function () {
+            attachmentInput.value = '';
+            attachmentInput.dispatchEvent(new Event('change'));
+            attachmentInput.focus();
+        });
+    }
+
+    document.querySelectorAll('[data-reply-template]').forEach(function (select) {
+        select.addEventListener('change', function () {
+            const editor = document.getElementById(select.getAttribute('aria-controls'));
+            if (select.value && editor) {
+                const text = editor.value ? editor.value + '\n\n' + select.value : select.value;
+                editor.value = text.slice(0, editor.maxLength);
+                editor.focus();
+            }
+            select.selectedIndex = 0;
+        });
+    });
+
+    initSlaCountdowns();
     initNotifications();
+}
+
+function initSlaCountdowns() {
+    const targets = Array.from(document.querySelectorAll('[data-sla-seconds]'), element => ({
+        element,
+        seconds: Number(element.dataset.slaSeconds),
+    }));
+    if (!targets.length) return;
+
+    const startedAt = performance.now();
+    const render = function () {
+        const elapsed = Math.floor((performance.now() - startedAt) / 1000);
+        let pending = false;
+        targets.forEach(function ({ element, seconds }) {
+            const remaining = seconds - elapsed;
+            const label = element.dataset.slaLabel;
+            if (remaining <= 0) {
+                element.textContent = label + ' overdue';
+                return;
+            }
+            pending = true;
+            const hours = Math.floor(remaining / 3600);
+            const minutes = Math.floor(remaining / 60) % 60;
+            const tail = remaining % 60;
+            const duration = hours > 0 ? hours + 'h ' + minutes + 'm' : minutes + 'm ' + tail + 's';
+            element.textContent = label + ' due in ' + duration;
+        });
+        if (pending) setTimeout(render, 1000);
+    };
+    render();
 }
 
 function initNotifications() {

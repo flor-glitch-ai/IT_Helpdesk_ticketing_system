@@ -1,6 +1,8 @@
 
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/internal_ticket_notes.php';
+require_once __DIR__ . '/../includes/canned_responses.php';
 
 require_login();
 
@@ -67,6 +69,7 @@ $error = '';
 
 // Statuses that IT Staff can select.
 $allowedStatuses = [
+    $ticket['status'],
     'Reviewed',
     'In Progress',
     'Pending User',
@@ -79,6 +82,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
 
     $action = $_POST['action'] ?? '';
+    if ($action === 'internal_note') {
+        add_ticket_internal_note($pdo, $ticketId, $ticket['ticket_number'], $_POST['internal_note'] ?? null);
+        redirect('ticket_view.php?id=' . $ticketId);
+    }
 
     try {
 
@@ -167,58 +174,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('This ticket is already completed.');
             }
 
-            $newStatus = trim($_POST['status'] ?? '');
+            $newStatus = post_text('status');
+            $note = post_text('resolution_note');
+            $priority = post_text('priority') ?: $ticket['priority'];
+            if (!in_array($priority, priorities(), true) || strlen($note) > 5000
+                || ($newStatus === 'Resolved' && $note === '')) {
+                throw new DomainException('Choose a valid priority and provide a resolution note when resolving a ticket.');
+            }
 
-            if (!in_array($newStatus, $allowedStatuses, true)) {
+            if (!in_array($newStatus, $allowedStatuses, true) || !ticket_transition_allowed($ticket['status'], $newStatus)) {
                 throw new RuntimeException('Please select a valid ticket status.');
             }
 
-            if ($newStatus !== $ticket['status']) {
+            if ($newStatus !== $ticket['status'] || $priority !== $ticket['priority']) {
 
                 $pdo->beginTransaction();
 
                 $stmt = $pdo->prepare("
                     UPDATE tickets
-                    SET status = ?,
-                        updated_at = NOW()
-                    WHERE id = ?
-                      AND assigned_to = ?
-                      AND status NOT IN ('Resolved', 'Closed')
+                    SET status = ?, priority = ?, updated_at = NOW()
+                    WHERE id = ? AND assigned_to = ? AND status = ? AND priority = ?
                 ");
 
                 $stmt->execute([
                     $newStatus,
+                    $priority,
                     $ticketId,
-                    $userId
+                    $userId,
+                    $ticket['status'],
+                    $ticket['priority'],
                 ]);
 
                 if ($stmt->rowCount() !== 1) {
                     throw new RuntimeException('Unable to update this ticket.');
                 }
 
-                $history = $pdo->prepare("
-                    INSERT INTO ticket_history (
-                        ticket_id,
-                        changed_by,
-                        field_changed,
-                        old_value,
-                        new_value,
-                        created_at
-                    )
-                    VALUES (?, ?, ?, ?, ?, NOW())
-                ");
-
-                $history->execute([
-                    $ticketId,
-                    $userId,
-                    'status',
-                    $ticket['status'],
-                    $newStatus
-                ]);
-
+                if ($newStatus !== $ticket['status']) {
+                    log_history($pdo, $ticketId, $userId, 'status', $ticket['status'], $newStatus);
+                }
+                if ($priority !== $ticket['priority']) {
+                    log_history($pdo, $ticketId, $userId, 'priority', $ticket['priority'], $priority);
+                }
+                if ($newStatus === 'Resolved') {
+                    $pdo->prepare('INSERT INTO ticket_comments (ticket_id, user_id, comment) VALUES (?, ?, ?)')
+                        ->execute([$ticketId, $userId, 'Resolution: ' . $note]);
+                }
                 $pdo->commit();
 
-                if (!empty($ticket['requester_id']) && (int) $ticket['requester_id'] !== $userId) {
+                if ($newStatus !== $ticket['status'] && !empty($ticket['requester_id']) && (int) $ticket['requester_id'] !== $userId) {
                     notify_user(
                         $pdo,
                         (int) $ticket['requester_id'],
@@ -238,6 +241,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('ticket_view.php?id=' . $ticketId);
         }
 
+        elseif ($action === 'reassign') {
+            $target = filter_input(INPUT_POST, 'assignee', FILTER_VALIDATE_INT);
+            if (!$target || $target === $userId || (int) $ticket['assigned_to'] !== $userId
+                || in_array($ticket['status'], ['Resolved', 'Closed'], true)) {
+                throw new DomainException('Choose an active technician for a ticket assigned to you.');
+            }
+            $pdo->beginTransaction();
+            $recipient = $pdo->prepare("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
+                WHERE u.id = ? AND u.is_active = 1 AND LOWER(REPLACE(REPLACE(TRIM(r.name), ' ', '_'), '-', '_')) = 'it_staff' FOR UPDATE");
+            $recipient->execute([$target]);
+            if (!$recipient->fetchColumn()) {
+                throw new DomainException('The selected technician is unavailable.');
+            }
+            $stmt = $pdo->prepare("UPDATE tickets SET assigned_to = ? WHERE id = ? AND assigned_to = ?
+                AND status NOT IN ('Resolved', 'Closed')");
+            $stmt->execute([$target, $ticketId, $userId]);
+            if ($stmt->rowCount() !== 1) {
+                throw new DomainException('The ticket changed. Reload and try again.');
+            }
+            log_history($pdo, $ticketId, $userId, 'assigned_to', (string) $userId, (string) $target);
+            $pdo->commit();
+            log_audit($pdo, $userId, 'Ticket reassigned', $ticket['ticket_number']);
+            notify_user($pdo, $target, 'Ticket reassigned', 'You have been assigned ' . $ticket['ticket_number']);
+            if (!empty($ticket['requester_id'])) {
+                notify_user($pdo, (int) $ticket['requester_id'], 'Ticket reassigned', $ticket['ticket_number'] . ' was transferred to another technician.');
+            }
+            flash('success', 'Ticket reassigned.');
+            redirect('tickets.php');
+        }
+
         // Add a comment to the ticket.
         elseif ($action === 'comment') {
 
@@ -249,7 +282,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('This ticket is already completed.');
             }
 
-            $comment = trim($_POST['comment'] ?? '');
+            $comment = post_text('comment');
 
             if ($comment === '') {
                 throw new RuntimeException('Please enter a comment.');
@@ -259,21 +292,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Comment must not exceed 5,000 characters.');
             }
 
-            $stmt = $pdo->prepare("
-                INSERT INTO ticket_comments (
-                    ticket_id,
-                    user_id,
-                    comment,
-                    created_at
-                )
-                VALUES (?, ?, ?, NOW())
-            ");
-
-            $stmt->execute([
-                $ticketId,
-                $userId,
-                $comment
-            ]);
+            $stmt = $pdo->prepare("INSERT INTO ticket_comments (ticket_id, user_id, comment)
+                SELECT id, ?, ? FROM tickets WHERE id = ? AND assigned_to = ? AND status NOT IN ('Resolved', 'Closed')");
+            $stmt->execute([$userId, $comment, $ticketId, $userId]);
+            if ($stmt->rowCount() !== 1) {
+                throw new DomainException('The ticket is no longer available for replies.');
+            }
 
             if (!empty($ticket['requester_id']) && (int) $ticket['requester_id'] !== $userId) {
                 notify_user(
@@ -300,11 +324,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->rollBack();
         }
 
-        error_log($exception->getMessage());
-
-        $error = $exception instanceof RuntimeException
-            ? $exception->getMessage()
-            : 'An unexpected error occurred. Please try again.';
+        $expected = $exception instanceof DomainException
+            || ($exception instanceof RuntimeException && !$exception instanceof PDOException);
+        if (!$expected) {
+            error_log('Staff ticket update failed.');
+        }
+        $error = $expected ? $exception->getMessage() : 'An unexpected error occurred. Please try again.';
     }
 
     // Refresh ticket information after a failed action.
@@ -372,6 +397,18 @@ $attachments = $attStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $pageTitle = 'Ticket Details';
 
+$technicians = [];
+if ($isAssignedToMe && !$isCompleted) {
+    $staffQuery = $pdo->prepare("SELECT u.id, CONCAT_WS(' ', u.first_name, u.last_name) AS name
+        FROM users u JOIN roles r ON r.id = u.role_id
+        WHERE u.id <> ? AND u.is_active = 1 AND LOWER(REPLACE(REPLACE(TRIM(r.name), ' ', '_'), '-', '_')) = 'it_staff'
+        ORDER BY name, u.id");
+    $staffQuery->execute([$userId]);
+    $technicians = $staffQuery->fetchAll(PDO::FETCH_ASSOC);
+}
+$cannedResponses = staff_canned_responses($pdo, $userId);
+$internalNotes = ticket_internal_notes($pdo, $ticketId);
+$canAddInternalNote = (int) $ticket['assigned_to'] === $userId;
 require __DIR__ . '/../includes/header.php';
 ?>
 
@@ -407,7 +444,7 @@ require __DIR__ . '/../includes/header.php';
                     </span>
                 </div>
 
-                <div class="description"><?= e($ticket['description']) ?></div>
+                <div class="description"><?= format_ticket_description($ticket['description']) ?></div>
             </div>
 
             <!-- Conversation -->
@@ -445,10 +482,22 @@ require __DIR__ . '/../includes/header.php';
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <input type="hidden" name="action" value="comment">
 
+                        <?php if ($cannedResponses !== null): ?>
+                            <label>Response template
+                                <select data-reply-template aria-controls="staff-public-reply">
+                                    <option value="">Select a template</option>
+                                    <?php foreach ($cannedResponses as $response): ?>
+                                        <option value="<?= e($response['body']) ?>"><?= e($response['title']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <a href="canned_responses.php" class="text-link">Manage Response Templates</a>
+                        <?php endif; ?>
                         <label>
-                            Send a message
+                            Public reply
                             <textarea
                                 name="comment"
+                                id="staff-public-reply"
                                 rows="4"
                                 maxlength="5000"
                                 required
@@ -513,6 +562,7 @@ require __DIR__ . '/../includes/header.php';
 
         <!-- SIDE COLUMN -->
         <aside class="side-column">
+            <?php require __DIR__ . '/../includes/internal_ticket_notes_panel.php'; ?>
 
             <!-- Ticket Information -->
             <div class="form-card">
@@ -598,7 +648,7 @@ require __DIR__ . '/../includes/header.php';
                         <label>
                             Update Status
                             <select name="status" required>
-                                <?php foreach ($allowedStatuses as $status): ?>
+                                <?php foreach (array_filter(array_unique($allowedStatuses), fn(string $status): bool => ticket_transition_allowed($ticket['status'], $status)) as $status): ?>
                                     <option
                                         value="<?= e($status) ?>"
                                         <?= $ticket['status'] === $status ? 'selected' : '' ?>
@@ -609,10 +659,27 @@ require __DIR__ . '/../includes/header.php';
                             </select>
                         </label>
 
-                        <button type="submit" class="btn primary full">
-                            Save Status
-                        </button>
+                        <label>Priority<select name="priority" required>
+                            <?php foreach (priorities() as $priority): ?>
+                                <option value="<?= e($priority) ?>" <?= $priority === $ticket['priority'] ? 'selected' : '' ?>><?= e($priority) ?></option>
+                            <?php endforeach; ?>
+                        </select></label>
+                        <label>Resolution note (required when resolving)<textarea name="resolution_note" rows="3" maxlength="5000"></textarea></label>
+                        <button type="submit" class="btn primary full">Save Ticket Changes</button>
                     </form>
+                    <?php if ($technicians): ?>
+                        <form method="post" class="form-stack">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <input type="hidden" name="action" value="reassign">
+                            <label>Reassign to<select name="assignee" required>
+                                <option value="">Select technician</option>
+                                <?php foreach ($technicians as $technician): ?>
+                                    <option value="<?= (int) $technician['id'] ?>"><?= e($technician['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select></label>
+                            <button class="btn secondary" data-confirm="Transfer this ticket to the selected technician?">Reassign Ticket</button>
+                        </form>
+                    <?php endif; ?>
 
                 <?php elseif ($isCompleted): ?>
                     <div class="alert" style="margin-bottom:0;">

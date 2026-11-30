@@ -3,6 +3,8 @@ require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/admin_helpers.php';
 
 require_admin();
+require_once __DIR__ . '/../includes/temporary_passwords.php';
+$automaticPasswords = temporary_passwords_enabled();
 
 $pdo         = db();
 $currentUser = current_user();
@@ -24,7 +26,7 @@ function active_admin_count(PDO $pdo): int
         SELECT COUNT(*)
         FROM users u
         INNER JOIN roles r ON r.id = u.role_id
-        WHERE LOWER(r.name) = 'admin' AND u.is_active = 1
+        WHERE LOWER(TRIM(r.name)) = 'admin' AND u.is_active = 1
     ")->fetchColumn();
 }
 
@@ -41,15 +43,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     /* CREATE */
     if ($action === 'create') {
 
-        $firstName = trim($_POST['first_name'] ?? '');
-        $lastName  = trim($_POST['last_name'] ?? '');
-        $email     = strtolower(trim($_POST['email'] ?? ''));
+        $firstName = post_text('first_name');
+        $lastName  = post_text('last_name');
+        $email     = strtolower(post_text('email'));
         $password  = $_POST['password'] ?? '';
         $roleId    = filter_var($_POST['role_id'] ?? '', FILTER_VALIDATE_INT);
         $active    = isset($_POST['is_active']) ? 1 : 0;
 
-        if ($firstName === '' || $lastName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$roleId || strlen($password) < 8) {
-            $error = 'Complete all fields. Use a valid email and a password with at least 8 characters.';
+        if ($firstName === '' || strlen($firstName) > 50 || $lastName === '' || strlen($lastName) > 50
+            || strlen($email) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$roleId || (!$automaticPasswords && (!is_string($password) || strlen($password) < 8 || strlen($password) > 72 || str_contains($password, "\0")))) {
+            $error = $automaticPasswords ? 'Complete all fields and use a valid email.' : 'Complete all fields. Use a valid email and a password with at least 8 characters.';
         } else {
             $roleCheck = $pdo->prepare("SELECT id FROM roles WHERE id = ? LIMIT 1");
             $roleCheck->execute([$roleId]);
@@ -62,38 +65,94 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($emailCheck->fetchColumn()) {
                 $error = 'That email address is already registered.';
             } else {
-                $pdo->prepare("
-                    INSERT INTO users (first_name, last_name, email, password, role_id, is_active)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                ")->execute([$firstName, $lastName, $email, password_hash($password, PASSWORD_DEFAULT), $roleId, $active]);
+                $pdo->beginTransaction();
+                try {
+                    $initialHash = password_hash($automaticPasswords ? bin2hex(random_bytes(32)) : $password, PASSWORD_DEFAULT);
+                    $pdo->prepare("INSERT INTO users (first_name, last_name, email, password, role_id, is_active)
+                        VALUES (?, ?, ?, ?, ?, ?)")->execute([$firstName, $lastName, $email, $initialHash, $roleId, $active]);
+                    $accountId = (int) $pdo->lastInsertId();
+                    $credential = $automaticPasswords ? issue_temporary_password($pdo, $accountId) : null;
+                    $pdo->commit();
+                } catch (Throwable $exception) {
+                    $pdo->rollBack();
+                    error_log('Unable to create helpdesk account.');
+                    flash('error', 'The account could not be created.');
+                    redirect('users.php');
+                }
 
                 log_audit($pdo, $currentId, 'User created', 'Created account for ' . $email);
+                if ($credential !== null) {
+                    $credentialEmail = $email;
+                    require __DIR__ . '/../includes/temporary_password_receipt.php';
+                    return;
+                }
                 flash('success', 'User account created successfully.');
                 redirect('users.php');
             }
         }
     }
 
+    if ($action === 'reset_password' && $automaticPasswords) {
+        $target = filter_input(INPUT_POST, 'user_id', FILTER_VALIDATE_INT);
+        if (!$target || $target === $currentId) {
+            flash('error', 'Choose another account to reset.');
+            redirect('users.php');
+        }
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('SELECT email FROM users WHERE id = ? FOR UPDATE');
+            $stmt->execute([$target]);
+            $credentialEmail = $stmt->fetchColumn();
+            if (!$credentialEmail) {
+                throw new DomainException('Account not found.');
+            }
+            $credential = issue_temporary_password($pdo, $target);
+            $pdo->commit();
+        } catch (Throwable $exception) {
+            $pdo->rollBack();
+            flash('error', 'The password could not be reset.');
+            redirect('users.php');
+        }
+        log_audit($pdo, $currentId, 'Administrative password reset', 'User ' . $target);
+        require __DIR__ . '/../includes/temporary_password_receipt.php';
+        return;
+    }
+
+    if (in_array($action, ['update', 'toggle'], true)) {
+        $pdo->beginTransaction();
+        $pdo->query("SELECT id FROM roles WHERE LOWER(TRIM(name)) = 'admin' ORDER BY id FOR UPDATE")
+            ->fetchAll(PDO::FETCH_COLUMN);
+        $actorCheck = $pdo->prepare("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
+            WHERE u.id = ? AND u.is_active = 1 AND LOWER(TRIM(r.name)) = 'admin' FOR UPDATE");
+        $actorCheck->execute([$currentId]);
+        if (!$actorCheck->fetchColumn()) {
+            $pdo->rollBack();
+            http_response_code(403);
+            exit('Access denied.');
+        }
+    }
+
     /* UPDATE */
-    elseif ($action === 'update') {
+    if ($action === 'update') {
 
         $userId      = filter_var($_POST['user_id'] ?? '', FILTER_VALIDATE_INT);
-        $firstName   = trim($_POST['first_name'] ?? '');
-        $lastName    = trim($_POST['last_name'] ?? '');
-        $email       = strtolower(trim($_POST['email'] ?? ''));
+        $firstName   = post_text('first_name');
+        $lastName    = post_text('last_name');
+        $email       = strtolower(post_text('email'));
         $roleId      = filter_var($_POST['role_id'] ?? '', FILTER_VALIDATE_INT);
         $active      = isset($_POST['is_active']) ? 1 : 0;
-        $newPassword = $_POST['password'] ?? '';
+        $newPassword = !$automaticPasswords && is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
 
-        if (!$userId || $firstName === '' || $lastName === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$roleId) {
+        if (!$userId || $firstName === '' || strlen($firstName) > 50 || $lastName === '' || strlen($lastName) > 50
+            || strlen($email) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$roleId) {
             $error = 'Please complete all required fields.';
         } elseif ($userId === $currentId && !$active) {
             $error = 'You cannot deactivate your own account.';
-        } elseif ($newPassword !== '' && strlen($newPassword) < 8) {
-            $error = 'New password must contain at least 8 characters.';
+        } elseif ($newPassword !== '' && (strlen($newPassword) < 8 || strlen($newPassword) > 72 || str_contains($newPassword, "\0"))) {
+            $error = 'New password must contain between 8 and 72 bytes.';
         } else {
             $existingQuery = $pdo->prepare("
-                SELECT u.id, r.name AS role
+                SELECT u.id, u.is_active, r.name AS role
                 FROM users u
                 LEFT JOIN roles r ON r.id = u.role_id
                 WHERE u.id = ?
@@ -117,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'That email address is already used by another account.';
             } else {
                 // Protect the last active administrator.
-                $removingAdmin = isAdminRoleName($existingUser['role'] ?? '')
+                $removingAdmin = (int) $existingUser['is_active'] === 1 && isAdminRoleName($existingUser['role'] ?? '')
                     && (!isAdminRoleName($newRoleName) || !$active);
 
                 if ($removingAdmin && active_admin_count($pdo) <= 1) {
@@ -139,6 +198,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('UPDATE users SET ' . implode(', ', $fields) . ' WHERE id = ?')->execute($values);
 
                 log_audit($pdo, $currentId, 'User updated', 'Updated account for ' . $email);
+                $pdo->commit();
                 flash('success', 'User account updated successfully.');
                 redirect('users.php');
             }
@@ -176,11 +236,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare("UPDATE users SET is_active = ? WHERE id = ?")->execute([$newStatus, $userId]);
 
                     log_audit($pdo, $currentId, $newStatus ? 'User activated' : 'User deactivated', $targetUser['email']);
+                    $pdo->commit();
                     flash('success', $newStatus ? 'User account activated.' : 'User account deactivated.');
                     redirect('users.php');
                 }
             }
         }
+    }
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
     }
 }
 
@@ -200,9 +264,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error !== '' && in_array($postedAc
     $editingId = $postedAction === 'update' ? (int) ($_POST['user_id'] ?? 0) : null;
 
     $formValues = [
-        'first_name' => trim($_POST['first_name'] ?? ''),
-        'last_name'  => trim($_POST['last_name'] ?? ''),
-        'email'      => trim($_POST['email'] ?? ''),
+        'first_name' => post_text('first_name'),
+        'last_name'  => post_text('last_name'),
+        'email'      => post_text('email'),
         'role_id'    => $_POST['role_id'] ?? '',
         'is_active'  => isset($_POST['is_active']) ? 1 : 0,
     ];
@@ -231,22 +295,44 @@ $isEditing = $formMode === 'update';
 
 /* ---------- Accounts + statistics ---------- */
 
-$users = $pdo->query("
-    SELECT u.id, u.first_name, u.last_name, u.email, u.role_id, u.is_active, r.name AS role
-    FROM users u
-    LEFT JOIN roles r ON r.id = u.role_id
-    ORDER BY u.id DESC
-")->fetchAll(PDO::FETCH_ASSOC);
-
-$totalAccounts    = count($users);
-$activeAccounts   = 0;
-$adminAccounts    = 0;
-
-foreach ($users as $account) {
-    $activeAccounts += (int) $account['is_active'] === 1 ? 1 : 0;
-    $adminAccounts  += isAdminRoleName($account['role'] ?? '') ? 1 : 0;
+$search = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$active = is_string($_GET['status'] ?? null) ? $_GET['status'] : '';
+$roleFilter = filter_input(INPUT_GET, 'role', FILTER_VALIDATE_INT) ?: 0;
+$where = ['1 = 1'];
+$params = [];
+if ($search !== '') {
+    $keyword = '%' . $search . '%';
+    $where[] = "(CONCAT_WS(' ', u.first_name, u.last_name) LIKE ? OR u.email LIKE ? OR r.name LIKE ?)";
+    array_push($params, $keyword, $keyword, $keyword);
 }
+if ($active === 'active' || $active === 'inactive') {
+    $where[] = 'u.is_active = ?';
+    $params[] = $active === 'active' ? 1 : 0;
+}
+if ($roleFilter > 0) {
+    $where[] = 'u.role_id = ?';
+    $params[] = $roleFilter;
+}
+$join = 'FROM users u LEFT JOIN roles r ON r.id = u.role_id WHERE ' . implode(' AND ', $where);
+$count = $pdo->prepare("SELECT COUNT(*) $join");
+$count->execute($params);
+$perPage = 20;
+$totalPages = max(1, (int) ceil((int) $count->fetchColumn() / $perPage));
+$page = max(1, min($totalPages, filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1));
+$offset = ($page - 1) * $perPage;
+$pageUrl = static fn(int $number): string => 'users.php?' . http_build_query([
+    'q' => $search, 'status' => $active, 'role' => $roleFilter, 'page' => $number,
+]);
+$stmt = $pdo->prepare("SELECT u.id, u.first_name, u.last_name, u.email, u.role_id, u.is_active, r.name AS role
+    $join ORDER BY u.id DESC LIMIT $perPage OFFSET $offset");
+$stmt->execute($params);
+$users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+$totals = $pdo->query("SELECT COUNT(*) AS total, SUM(u.is_active = 1) AS active,
+    SUM(LOWER(TRIM(r.name)) = 'admin') AS admins FROM users u LEFT JOIN roles r ON r.id = u.role_id")->fetch();
+$totalAccounts = (int) $totals['total'];
+$activeAccounts = (int) $totals['active'];
+$adminAccounts = (int) $totals['admins'];
 $inactiveAccounts = $totalAccounts - $activeAccounts;
 
 $statCards = [
@@ -316,7 +402,7 @@ require __DIR__ . '/../includes/header.php';
 
             <label>
                 Email Address
-                <input type="email" name="email" required maxlength="190" autocomplete="off"
+                <input type="email" name="email" required maxlength="100" autocomplete="off"
                        value="<?= e($formValues['email']) ?>" placeholder="name@example.com">
             </label>
 
@@ -334,12 +420,16 @@ require __DIR__ . '/../includes/header.php';
                     </select>
                 </label>
 
+                <?php if (!$automaticPasswords): ?>
                 <label>
                     <?= $isEditing ? 'New Password (Optional)' : 'Password' ?>
                     <input type="password" name="password" minlength="8" autocomplete="new-password"
                            <?= $isEditing ? '' : 'required' ?>
                            placeholder="<?= $isEditing ? 'Leave blank to keep current password' : 'At least 8 characters' ?>">
                 </label>
+                <?php elseif (!$isEditing): ?>
+                    <p class="muted">A temporary password will be generated when the account is created.</p>
+                <?php endif; ?>
             </div>
 
             <label class="checkbox-label">
@@ -357,6 +447,14 @@ require __DIR__ . '/../includes/header.php';
                 <?php endif; ?>
             </div>
         </form>
+        <?php if ($automaticPasswords && $isEditing && $editingId !== $currentId): ?>
+            <form method="post" class="form-actions">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="user_id" value="<?= (int) $editingId ?>">
+                <button class="btn secondary" name="action" value="reset_password"
+                        data-confirm="Replace this account's password?">Generate Reset Password</button>
+            </form>
+        <?php endif; ?>
     </section>
 
     <!-- Registered Users -->
@@ -371,17 +469,21 @@ require __DIR__ . '/../includes/header.php';
             <span class="admin-user-count"><?= number_format($totalAccounts) ?> Accounts</span>
         </div>
 
-        <div class="admin-table-search">
-            <span aria-hidden="true">⌕</span>
-            <input
-                type="search"
-                placeholder="Search name, email, role..."
-                aria-label="Search registered users"
-                data-table-search="#userTableBody"
-                data-empty-message="#noUserResults"
-            >
-        </div>
-
+        <form method="get" class="filter-bar">
+            <label>Search<input type="search" name="q" value="<?= e($search) ?>"></label>
+            <label>Account Status<select name="status">
+                <option value="">All Statuses</option>
+                <option value="active" <?= $active === 'active' ? 'selected' : '' ?>>Active</option>
+                <option value="inactive" <?= $active === 'inactive' ? 'selected' : '' ?>>Inactive</option>
+            </select></label>
+            <label>Role<select name="role">
+                <option value="0">All Roles</option>
+                <?php foreach ($roles as $role): ?>
+                    <option value="<?= (int) $role['id'] ?>" <?= $roleFilter === (int) $role['id'] ? 'selected' : '' ?>><?= e(role_label($role['name'])) ?></option>
+                <?php endforeach; ?>
+            </select></label>
+            <button class="btn primary">Filter Accounts</button>
+        </form>
         <div class="table-scroll">
             <table class="admin-users-table">
                 <thead>
@@ -463,12 +565,11 @@ require __DIR__ . '/../includes/header.php';
                 </tbody>
             </table>
 
-            <div id="noUserResults" class="admin-empty-state" hidden>No matching accounts found.</div>
+            <?php require __DIR__ . '/../includes/ticket_pagination.php'; ?>
         </div>
     </section>
 
 </div>
 
 <?php
-require __DIR__ . '/../includes/admin_table_search.php';
 require __DIR__ . '/../includes/footer.php';

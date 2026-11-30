@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_once __DIR__ . '/../includes/admin_helpers.php';
+require_once __DIR__ . '/../includes/ticket_configuration.php';
 
 require_admin();
 
@@ -58,13 +59,33 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="helpdesk_report_' . date('Ymd_His') . '.csv"');
     $out = fopen('php://output', 'w');
-    fputcsv($out, ['Ticket Number', 'Title', 'Category', 'Priority', 'Status', 'Requester', 'Assignee', 'Created At', 'Updated At']);
+    fputcsv($out, ['Ticket Number', 'Title', 'Category', 'Priority', 'Status', 'Requester', 'Assignee', 'Created At', 'Updated At'], escape: '');
     foreach ($rows as $r) {
-        fputcsv($out, $r);
+        $cells = array_map(static function (mixed $value): mixed {
+            return is_string($value) && preg_match('/\A(?:[\t\r\n]|[ ]*[=+@-])/', $value) ? "'" . $value : $value;
+        }, $r);
+        fputcsv($out, $cells, escape: '');
     }
     fclose($out);
     exit;
 }
+
+/* Derive timings only where the underlying events were recorded. */
+$responseEvents = "LEFT JOIN (SELECT c.ticket_id, MIN(c.created_at) AS responded_at
+    FROM ticket_comments c JOIN tickets source ON source.id = c.ticket_id
+    WHERE c.user_id IS NOT NULL AND c.user_id <> source.requester_id GROUP BY c.ticket_id) response ON response.ticket_id = t.id";
+$resolutionEvents = "LEFT JOIN (SELECT ticket_id, MIN(created_at) AS resolved_at FROM ticket_history
+    WHERE field_changed = 'status' AND new_value IN ('Resolved', 'Closed') GROUP BY ticket_id) resolution ON resolution.ticket_id = t.id";
+$slaEnabled = ticket_configuration_enabled();
+$slaJoin = $slaEnabled ? 'LEFT JOIN ticket_sla_targets sla ON sla.ticket_id = t.id' : '';
+$slaFields = $slaEnabled ? ",
+    SUM(response.responded_at IS NOT NULL AND sla.response_due_at IS NOT NULL) AS response_measured,
+    SUM(response.responded_at <= sla.response_due_at) AS response_on_time,
+    SUM(resolution.resolved_at IS NOT NULL AND sla.resolution_due_at IS NOT NULL) AS resolution_measured,
+    SUM(resolution.resolved_at <= sla.resolution_due_at) AS resolution_on_time" : '';
+$reportCategories = $slaEnabled
+    ? $pdo->query('SELECT name FROM ticket_categories ORDER BY name')->fetchAll(PDO::FETCH_COLUMN)
+    : ticket_categories();
 
 /* Summary KPIs */
 $kpiStmt = $pdo->prepare("
@@ -73,8 +94,16 @@ $kpiStmt = $pdo->prepare("
         SUM(t.status IN ('Resolved', 'Closed')) AS resolved,
         SUM(t.status NOT IN ('Resolved', 'Closed')) AS open_tickets,
         SUM(t.sla_deadline IS NOT NULL AND t.sla_deadline < NOW() AND t.status NOT IN ('Resolved', 'Closed')) AS overdue,
-        ROUND(AVG(CASE WHEN t.status IN ('Resolved', 'Closed') THEN TIMESTAMPDIFF(HOUR, t.created_at, t.updated_at) END), 1) AS avg_hours
+        SUM(t.status = 'Pending User') AS pending_user,
+        SUM(t.status = 'Closed') AS closed_tickets,
+        SUM(t.assigned_to IS NULL) AS unassigned,
+        ROUND(AVG(TIMESTAMPDIFF(SECOND, t.created_at, resolution.resolved_at)) / 3600, 2) AS avg_hours,
+        ROUND(AVG(TIMESTAMPDIFF(SECOND, t.created_at, response.responded_at)) / 3600, 2) AS avg_response_hours
+        $slaFields
     FROM tickets t
+    $responseEvents
+    $resolutionEvents
+    $slaJoin
     $whereSql
 ");
 $kpiStmt->execute($params);
@@ -158,7 +187,7 @@ $exportQuery = http_build_query(array_filter(['start' => $startDate, 'end' => $e
                 Category
                 <select name="category">
                     <option value="">All Categories</option>
-                    <?php foreach (ticket_categories() as $c): ?>
+                    <?php foreach ($reportCategories as $c): ?>
                         <option value="<?= e($c) ?>" <?= $category === $c ? 'selected' : '' ?>><?= e($c) ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -188,12 +217,15 @@ $exportQuery = http_build_query(array_filter(['start' => $startDate, 'end' => $e
         <div class="admin-stat-card">
             <div class="admin-stat-top"><span>Resolved / Closed</span><span class="admin-stat-icon">✓</span></div>
             <h3><?= number_format((int) ($kpi['resolved'] ?? 0)) ?></h3>
-            <p>Avg resolution: <?= e((string) ($kpi['avg_hours'] ?? '0')) ?> hrs</p>
+            <p>Closed: <?= (int) ($kpi['closed_tickets'] ?? 0) ?></p>
+            <p>Avg. recorded resolution: <?= isset($kpi['avg_hours']) ? e((string) $kpi['avg_hours']) . ' hrs' : 'No data' ?></p>
         </div>
         <div class="admin-stat-card">
             <div class="admin-stat-top"><span>Open / Pending</span><span class="admin-stat-icon">◷</span></div>
             <h3><?= number_format((int) ($kpi['open_tickets'] ?? 0)) ?></h3>
+            <p>Pending user: <?= (int) ($kpi['pending_user'] ?? 0) ?> · Unassigned: <?= (int) ($kpi['unassigned'] ?? 0) ?></p>
             <p>Overdue: <?= number_format((int) ($kpi['overdue'] ?? 0)) ?></p>
+            <p>Avg. first public response: <?= isset($kpi['avg_response_hours']) ? e((string) $kpi['avg_response_hours']) . ' hrs' : 'No data' ?></p>
         </div>
         <div class="admin-stat-card">
             <div class="admin-stat-top"><span>User Satisfaction</span><span class="admin-stat-icon">★</span></div>
@@ -201,6 +233,14 @@ $exportQuery = http_build_query(array_filter(['start' => $startDate, 'end' => $e
             <p><?= number_format((int) ($ratingStats['total_ratings'] ?? 0)) ?> rating(s) submitted</p>
         </div>
     </div>
+
+    <?php if ($slaEnabled): ?>
+        <section class="form-card">
+            <h2>Recorded SLA Compliance</h2>
+            <p>Responses on time: <?= (int) ($kpi['response_on_time'] ?? 0) ?> of <?= (int) ($kpi['response_measured'] ?? 0) ?> measured</p>
+            <p>Resolutions on time: <?= (int) ($kpi['resolution_on_time'] ?? 0) ?> of <?= (int) ($kpi['resolution_measured'] ?? 0) ?> measured</p>
+        </section>
+    <?php endif; ?>
 
     <div class="reports-grid">
         <section class="form-card">

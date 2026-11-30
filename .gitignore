@@ -5,6 +5,7 @@
 
 # Local configuration
 config/database.php
+config/database.php.*
 
 # System files
 .DS_Store
@@ -16,4 +17,31 @@ Thumbs.db
 
 # Temporary files
 *.log
+*.log.*
 *.tmp
+*.tmp.*
+
+# Private files and backups
+/uploads/
+/private/
+/backups/
+/backup/
+*.sql
+*.sql.*
+!/erp_helpdesk.sql
+!/migrations/*.sql
+*.dump
+*.dump.*
+*.bak
+*.bak.*
+*.backup
+*.backup.*
+*.mysql
+*.sqlite
+*.sqlite3
+*.zip
+*.tar
+*.tar.*
+*.tgz
+*.7z
+*.sha256

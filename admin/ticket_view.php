@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/internal_ticket_notes.php';
 require_once __DIR__ . '/../includes/admin_helpers.php';
 
 require_admin();
@@ -46,14 +47,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
 
     $action = $_POST['action'] ?? '';
+    if ($action === 'internal_note') {
+        add_ticket_internal_note($pdo, $id, $ticket['ticket_number'], $_POST['internal_note'] ?? null);
+        redirect('ticket_view.php?id=' . $id);
+    }
 
     /* Add comment */
     if ($action === 'comment') {
 
-        $commentDraft = trim($_POST['comment'] ?? '');
+        $commentDraft = post_text('comment');
 
-        if ($commentDraft === '') {
-            $error = 'Comment cannot be empty.';
+        if ($commentDraft === '' || strlen($commentDraft) > 5000) {
+            $error = 'Enter a comment of up to 5,000 bytes.';
         } else {
 
             $pdo->prepare("INSERT INTO ticket_comments (ticket_id, user_id, comment) VALUES (?, ?, ?)")
@@ -88,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $assigned    = $assignedRaw === '' ? null : filter_var($assignedRaw, FILTER_VALIDATE_INT);
 
         if (
-            !in_array($newStatus, ticket_statuses(), true) ||
+            (!is_string($newStatus) || !ticket_transition_allowed($ticket['status'], $newStatus)) ||
             !in_array($newPriority, priorities(), true) ||
             ($assignedRaw !== '' && $assigned === false)
         ) {
@@ -126,6 +131,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->beginTransaction();
 
                 try {
+                    $update = $pdo->prepare('UPDATE tickets SET status = ?, priority = ?, assigned_to = ?
+                        WHERE id = ? AND status = ? AND priority = ? AND assigned_to <=> ?');
+                    $update->execute([$newStatus, $newPriority, $assigned, $id, $ticket['status'], $ticket['priority'], $currentAssigned]);
+                    if ($update->rowCount() !== 1) {
+                        throw new DomainException('The ticket changed. Reload before saving.');
+                    }
                     if ($statusChanged) {
                         log_history($pdo, $id, $user['id'], 'status', $ticket['status'], $newStatus);
                     }
@@ -141,9 +152,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $assigned === null ? null : (string) $assigned
                         );
                     }
-
-                    $pdo->prepare("UPDATE tickets SET status = ?, priority = ?, assigned_to = ? WHERE id = ?")
-                        ->execute([$newStatus, $newPriority, $assigned, $id]);
 
                     if ($assignChanged && $assigned !== null && $assigned !== (int) $user['id']) {
                         notify_user($pdo, $assigned, 'Ticket assigned', 'You have been assigned ticket ' . $ticket['ticket_number']);
@@ -172,8 +180,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->rollBack();
                     }
 
-                    error_log($exception->getMessage());
-                    $error = 'Unable to update ticket. Please check the server error log.';
+                    if (!$exception instanceof DomainException) {
+                        error_log('Admin ticket update failed.');
+                    }
+                    $error = $exception instanceof DomainException ? $exception->getMessage() : 'Unable to update ticket.';
                 }
             }
         }
@@ -242,6 +252,8 @@ $historyValue = static function (array $item, string $side): string {
 };
 
 $pageTitle = 'Ticket Details';
+$internalNotes = ticket_internal_notes($pdo, $id);
+$canAddInternalNote = true;
 require __DIR__ . '/../includes/header.php';
 ?>
 
@@ -275,7 +287,7 @@ require __DIR__ . '/../includes/header.php';
                 </div>
 
                 <!-- No nl2br(): .description uses white-space: pre-wrap, so nl2br would double every line break. -->
-                <div class="description"><?= e($ticket['description']) ?></div>
+                <div class="description"><?= format_ticket_description($ticket['description']) ?></div>
             </div>
 
             <div class="form-card">
@@ -349,6 +361,7 @@ require __DIR__ . '/../includes/header.php';
 
         <!-- SIDE COLUMN -->
         <aside class="side-column">
+            <?php require __DIR__ . '/../includes/internal_ticket_notes_panel.php'; ?>
 
             <div class="form-card">
                 <h3>Ticket Information</h3>
@@ -400,7 +413,7 @@ require __DIR__ . '/../includes/header.php';
                     <label>
                         Status
                         <select name="status">
-                            <?php foreach (ticket_statuses() as $s): ?>
+                            <?php foreach (array_filter(ticket_statuses(), fn(string $s): bool => ticket_transition_allowed($ticket['status'], $s)) as $s): ?>
                                 <option value="<?= e($s) ?>" <?= $ticket['status'] === $s ? 'selected' : '' ?>><?= e($s) ?></option>
                             <?php endforeach; ?>
                         </select>

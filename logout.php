@@ -5,6 +5,10 @@ require_once __DIR__ . '/includes/bootstrap.php';
 // Record logout activity.
 $user = current_user();
 
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+    redirect($user ? role_dashboard_path($user) : app_url('login.php'));
+}
+verify_csrf();
 if ($user) {
     log_audit(
         db(),

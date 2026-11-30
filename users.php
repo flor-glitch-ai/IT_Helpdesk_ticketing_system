@@ -1,6 +1,9 @@
 <?php
 require_once __DIR__ . '/includes/bootstrap.php';
 require_admin();
+if (getenv('HELPDESK_TEMP_PASSWORDS') === '1') {
+    redirect(app_url('admin/users.php'));
+}
 $pdo = db();
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

@@ -319,14 +319,17 @@ $initialNotifications = $notifUserId ? get_user_notifications($notifPdo, $notifU
 
             </div>
 
-            <a class="logout-link" href="<?= e(app_url('logout.php')) ?>">
+            <form method="post" action="<?= e(app_url('logout.php')) ?>">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <button type="submit" class="logout-link">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
                     <polyline points="16 17 21 12 16 7"></polyline>
                     <line x1="21" y1="12" x2="9" y2="12"></line>
                 </svg>
                 <span>Sign out</span>
-            </a>
+                </button>
+            </form>
 
         </div>
 

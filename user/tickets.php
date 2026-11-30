@@ -28,9 +28,9 @@ $userId = (int) $user['id'];
    FILTER INPUTS
 ========================================= */
 
-$search = trim($_GET['search'] ?? '');
-$statusFilter = strtolower(trim($_GET['status'] ?? ''));
-$priorityFilter = strtolower(trim($_GET['priority'] ?? ''));
+$search = is_string($_GET['search'] ?? null) ? trim($_GET['search']) : '';
+$statusFilter = strtolower(is_string($_GET['status'] ?? null) ? trim($_GET['status']) : '');
+$priorityFilter = strtolower(is_string($_GET['priority'] ?? null) ? trim($_GET['priority']) : '');
 $sort = $_GET['sort'] ?? 'newest';
 
 $allowedStatuses = [
@@ -109,7 +109,11 @@ if ($search !== '') {
     $params[] = $keyword;
 }
 
-if ($statusFilter !== '') {
+if ($statusFilter === 'open') {
+    $where[] = "t.status IN ('Submitted', 'Reviewed', 'Assigned', 'In Progress')";
+} elseif ($statusFilter === 'pending') {
+    $where[] = "t.status = 'Pending User'";
+} elseif ($statusFilter !== '') {
     $where[] = "
         LOWER(
             REPLACE(
@@ -128,6 +132,17 @@ if ($priorityFilter !== '') {
     $params[] = $priorityFilter;
 }
 
+$condition = implode(' AND ', $where);
+$count = $pdo->prepare("SELECT COUNT(*) FROM tickets t WHERE $condition");
+$count->execute($params);
+$filteredCount = (int) $count->fetchColumn();
+$perPage = 20;
+$totalPages = max(1, (int) ceil($filteredCount / $perPage));
+$page = max(1, min($totalPages, filter_input(INPUT_GET, 'page', FILTER_VALIDATE_INT) ?: 1));
+$offset = ($page - 1) * $perPage;
+$pageUrl = static fn(int $number): string => '?' . http_build_query([
+    'search' => $search, 'status' => $statusFilter, 'priority' => $priorityFilter, 'sort' => $sort, 'page' => $number,
+]);
 $orderBy = $sort === 'oldest' ? 'ASC' : 'DESC';
 
 /* =========================================
@@ -147,9 +162,10 @@ $sql = "
     LEFT JOIN users a
         ON a.id = t.assigned_to
 
-    WHERE " . implode(' AND ', $where) . "
+    WHERE $condition
 
     ORDER BY t.created_at $orderBy, t.id $orderBy
+    LIMIT $perPage OFFSET $offset
 ";
 
 $stmt = $pdo->prepare($sql);
@@ -157,7 +173,6 @@ $stmt->execute($params);
 
 $tickets = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$filteredCount = count($tickets);
 
 /* =========================================
    HELPER: NORMALIZE CSS CLASSES
@@ -504,6 +519,7 @@ require __DIR__ . '/../includes/header.php';
                 </tbody>
 
             </table>
+            <?php require __DIR__ . '/../includes/ticket_pagination.php'; ?>
 
         </div>
 

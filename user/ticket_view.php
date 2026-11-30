@@ -55,7 +55,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action = $_POST['action'] ?? 'comment';
 
-    if ($action === 'rate') {
+    if (in_array($action, ['confirm_resolution', 'reopen'], true)) {
+        $reason = post_text('reason');
+        $previous = $ticket['status'];
+        $reopen = $action === 'reopen';
+        $next = $reopen ? ($ticket['assigned_to'] ? 'Assigned' : 'Submitted') : 'Closed';
+        if ((!$reopen && $previous !== 'Resolved') || ($reopen && !in_array($previous, ['Resolved', 'Closed'], true))) {
+            $error = 'The ticket is not in the right state for this action.';
+        } elseif ($reopen && ($reason === '' || strlen($reason) > 5000)) {
+            $error = 'Enter a reopening reason of up to 5,000 bytes.';
+        } else {
+            $pdo->beginTransaction();
+            try {
+                $update = $pdo->prepare('UPDATE tickets SET status = ? WHERE id = ? AND requester_id = ?
+                    AND status = ? AND assigned_to <=> ?');
+                $update->execute([$next, $ticketId, $userId, $previous, $ticket['assigned_to']]);
+                if ($update->rowCount() !== 1) {
+                    throw new DomainException('The ticket has changed. Reload the page and try again.');
+                }
+                log_history($pdo, $ticketId, $userId, 'status', $previous, $next);
+                if ($reopen) {
+                    $pdo->prepare('INSERT INTO ticket_comments (ticket_id, user_id, comment) VALUES (?, ?, ?)')
+                        ->execute([$ticketId, $userId, 'Reopened: ' . $reason]);
+                }
+                $pdo->commit();
+                $title = $reopen ? 'Ticket reopened' : 'Ticket closed';
+                $message = $ticket['ticket_number'] . ($reopen ? ' was reopened by the requester.' : ' resolution was confirmed by the requester.');
+                if ($ticket['assigned_to']) {
+                    notify_user($pdo, (int) $ticket['assigned_to'], $title, $message);
+                } else {
+                    notify_admins($pdo, $title, $message, $userId);
+                }
+                log_audit($pdo, $userId, $title, $ticket['ticket_number']);
+                flash('success', $message);
+                redirect('ticket_view.php?id=' . $ticketId);
+            } catch (Throwable $exception) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $error = $exception instanceof DomainException ? $exception->getMessage() : 'Unable to update the ticket.';
+            }
+        }
+    } elseif ($action === 'rate') {
         $rating   = filter_var($_POST['rating'] ?? 0, FILTER_VALIDATE_INT);
         $feedback = trim($_POST['feedback'] ?? '');
 
@@ -77,7 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } else {
-        $comment = trim($_POST['comment'] ?? '');
+        $comment = post_text('comment');
 
         if ($ticket['status'] === 'Closed') {
             $error = 'This ticket is already closed. You cannot add a comment.';
@@ -105,11 +146,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $comment
                 ]);
 
+                $uploadErr = null;
                 if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
                     $uploadErr = handle_ticket_attachment_upload($pdo, $ticketId, $userId, $_FILES['attachment']);
-                    if ($uploadErr !== null) {
-                        flash('warning', 'Comment saved, but attachment was skipped: ' . $uploadErr);
-                    }
                 }
 
                 if (!empty($ticket['assigned_to']) && (int) $ticket['assigned_to'] !== $userId) {
@@ -118,7 +157,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     notify_admins($pdo, 'New user comment', 'Requester commented on ' . $ticket['ticket_number'], $userId);
                 }
 
-                flash('success', 'Your comment has been submitted successfully.');
+                flash($uploadErr ? 'warning' : 'success', 'Your comment was submitted.'
+                    . ($uploadErr ? ' Attachment skipped: ' . $uploadErr : ''));
 
                 redirect('ticket_view.php?id=' . $ticketId);
 
@@ -193,7 +233,7 @@ require __DIR__ . '/../includes/header.php';
                     </span>
                 </div>
 
-                <div class="description"><?= e($ticket['description']) ?></div>
+                <div class="description"><?= format_ticket_description($ticket['description']) ?></div>
             </div>
 
             <div class="form-card">
@@ -242,7 +282,7 @@ require __DIR__ . '/../includes/header.php';
 
                         <label>
                             Attach File (Optional)
-                            <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.doc,.docx,.csv,.xlsx">
+                            <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.log,.doc,.docx,.csv,.xlsx">
                         </label>
 
                         <div class="form-actions">
@@ -306,6 +346,23 @@ require __DIR__ . '/../includes/header.php';
 
         <!-- SIDE COLUMN -->
         <aside class="side-column">
+            <?php if (in_array($ticket['status'], ['Resolved', 'Closed'], true)): ?>
+                <section class="form-card">
+                    <h3>Resolution</h3>
+                    <?php if ($ticket['status'] === 'Resolved'): ?>
+                        <form method="post" class="form-actions">
+                            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                            <button class="btn primary" name="action" value="confirm_resolution"
+                                data-confirm="Confirm the issue is resolved and close this ticket?">Confirm Resolution</button>
+                        </form>
+                    <?php endif; ?>
+                    <form method="post" class="form-stack">
+                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                        <label>Reopening reason<textarea name="reason" maxlength="5000" rows="3" required><?= e(post_text('reason')) ?></textarea></label>
+                        <button class="btn secondary" name="action" value="reopen">Reopen Ticket</button>
+                    </form>
+                </section>
+            <?php endif; ?>
 
             <div class="form-card">
                 <h3>Ticket Information</h3>

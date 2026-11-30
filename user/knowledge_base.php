@@ -7,19 +7,38 @@ if (normalized_role() !== 'user') {
     exit('Access denied.');
 }
 
+require_once __DIR__ . '/../includes/knowledge_workflow.php';
+$approvalEnabled = knowledge_workflow_enabled();
+
 $pdo = db();
+$source = $approvalEnabled
+    ? "(SELECT r.id, r.title, r.content, r.summary, c.name AS category, a.author_id AS created_by, r.views, r.published_at AS created_at
+          FROM kb_revisions r JOIN kb_articles a ON a.id = r.article_id
+          JOIN kb_categories c ON c.id = r.category_id WHERE r.status = 'Published')"
+    : 'knowledge_base';
+$browseUrl = $approvalEnabled && normalized_role() === 'it_staff' ? 'knowledge_base.php?browse=1' : 'knowledge_base.php';
+$categories = $approvalEnabled
+    ? $pdo->query("SELECT DISTINCT c.name FROM kb_categories c JOIN kb_revisions r ON r.category_id = c.id
+        WHERE r.status = 'Published' ORDER BY c.name")->fetchAll(PDO::FETCH_COLUMN)
+    : ticket_categories();
 $viewId = filter_input(INPUT_GET, 'view', FILTER_VALIDATE_INT);
 $selectedArticle = null;
 
 if ($viewId) {
-    $pdo->prepare('UPDATE knowledge_base SET views = views + 1 WHERE id = ?')->execute([$viewId]);
+    $update = $approvalEnabled
+        ? "UPDATE kb_revisions SET views = views + 1, updated_at = updated_at WHERE id = ? AND status = 'Published'"
+        : 'UPDATE knowledge_base SET views = views + 1 WHERE id = ?';
+    $pdo->prepare($update)->execute([$viewId]);
     $st = $pdo->prepare("
         SELECT k.*, CONCAT_WS(' ', u.first_name, u.last_name) AS author
-        FROM knowledge_base k LEFT JOIN users u ON u.id = k.created_by
+        FROM $source k LEFT JOIN users u ON u.id = k.created_by
         WHERE k.id = ? LIMIT 1
     ");
     $st->execute([$viewId]);
     $selectedArticle = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+    if (!$selectedArticle) {
+        http_response_code(404);
+    }
 }
 
 $search = trim((string) ($_GET['q'] ?? ''));
@@ -38,7 +57,7 @@ if ($cat !== '') {
 }
 $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
 
-$stmt = $pdo->prepare("SELECT k.* FROM knowledge_base k $whereSql ORDER BY k.views DESC, k.created_at DESC");
+$stmt = $pdo->prepare("SELECT k.* FROM $source k $whereSql ORDER BY k.views DESC, k.created_at DESC");
 $stmt->execute($params);
 $articles = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -57,7 +76,7 @@ require __DIR__ . '/../includes/header.php';
 
     <?php if ($selectedArticle): ?>
         <div class="back-row">
-            <a href="knowledge_base.php" class="text-link">← Back to Articles</a>
+            <a href="<?= e($browseUrl) ?>" class="text-link">← Back to Articles</a>
         </div>
         <article class="form-card">
             <span class="eyebrow"><?= e($selectedArticle['category'] ?: 'Guide') ?></span>
@@ -66,10 +85,15 @@ require __DIR__ . '/../includes/header.php';
                 By <?= e(trim($selectedArticle['author'] ?? '') ?: 'IT Support') ?> · <?= number_format((int) $selectedArticle['views']) ?> views
             </p>
             <div class="description"><?= e($selectedArticle['content']) ?></div>
+            <?php if ($approvalEnabled): ?>
+                <?php $articleAttachments = kb_attachments($pdo, (int) $selectedArticle['id']); ?>
+                <?php require __DIR__ . '/../includes/knowledge_attachments_list.php'; ?>
+            <?php endif; ?>
         </article>
     <?php else: ?>
         <section class="form-card">
             <form method="GET" class="filter-bar" style="margin-bottom:0;">
+                <?php if ($browseUrl !== 'knowledge_base.php'): ?><input type="hidden" name="browse" value="1"><?php endif; ?>
                 <label>
                     Search Help Articles
                     <input type="search" name="q" value="<?= e($search) ?>" placeholder="Search keywords (e.g. Wi-Fi, password, printer)...">
@@ -78,14 +102,14 @@ require __DIR__ . '/../includes/header.php';
                     Category
                     <select name="category">
                         <option value="">All Categories</option>
-                        <?php foreach (ticket_categories() as $c): ?>
+                        <?php foreach ($categories as $c): ?>
                             <option value="<?= e($c) ?>" <?= $cat === $c ? 'selected' : '' ?>><?= e($c) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </label>
                 <div class="filter-actions">
                     <button type="submit" class="btn primary">Search</button>
-                    <?php if ($search !== '' || $cat !== ''): ?><a href="knowledge_base.php" class="btn secondary">Reset</a><?php endif; ?>
+                    <?php if ($search !== '' || $cat !== ''): ?><a href="<?= e($browseUrl) ?>" class="btn secondary">Reset</a><?php endif; ?>
                 </div>
             </form>
         </section>
@@ -95,10 +119,10 @@ require __DIR__ . '/../includes/header.php';
         <?php else: ?>
             <div class="kb-grid">
                 <?php foreach ($articles as $a): ?>
-                    <a href="knowledge_base.php?view=<?= (int) $a['id'] ?>" class="kb-card">
+                    <a href="<?= e($browseUrl . (str_contains($browseUrl, '?') ? '&' : '?') . 'view=' . (int) $a['id']) ?>" class="kb-card">
                         <span class="eyebrow"><?= e($a['category'] ?: 'Guide') ?></span>
                         <h3><?= e($a['title']) ?></h3>
-                        <p><?= e(mb_strimwidth((string) $a['content'], 0, 140, '...')) ?></p>
+                        <p><?= e(text_preview(($a['summary'] ?? '') ?: $a['content'], 140)) ?></p>
                         <small><?= number_format((int) $a['views']) ?> views · Read guide →</small>
                     </a>
                 <?php endforeach; ?>

@@ -17,10 +17,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'mark_read') {
         $id = filter_var($_POST['id'] ?? 0, FILTER_VALIDATE_INT);
         if ($id) {
-            $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?')->execute([$id, $userId]);
+            $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?' . notification_visibility_condition())->execute([$id, $userId]);
         }
     } elseif ($action === 'mark_all_read') {
-        $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?')->execute([$userId]);
+        $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?' . notification_visibility_condition())->execute([$userId]);
         flash('success', 'All notifications marked as read.');
     }
     redirect('notifications.php');

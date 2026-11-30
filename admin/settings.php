@@ -58,6 +58,9 @@ require __DIR__ . '/../includes/header.php';
             </div>
         </div>
 
+        <?php if (getenv('HELPDESK_TICKET_CONFIGURATION') === '1'): ?>
+            <p><a class="text-link" href="ticket_configuration.php">Manage ticket categories and SLA targets</a></p>
+        <?php endif; ?>
         <form method="POST" class="form-stack">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
 

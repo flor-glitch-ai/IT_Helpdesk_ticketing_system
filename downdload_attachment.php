@@ -46,19 +46,4 @@ if (!$allowed) {
     exit('Access denied.');
 }
 
-$fullPath = realpath(__DIR__ . '/' . ltrim((string) $attachment['file_path'], '/'));
-$uploadsRoot = realpath(__DIR__ . '/uploads/tickets');
-
-if (!$fullPath || !$uploadsRoot || strpos($fullPath, $uploadsRoot) !== 0 || !is_file($fullPath)) {
-    http_response_code(404);
-    exit('File not found on server.');
-}
-
-$fileName = basename((string) ($attachment['file_name'] ?? 'attachment'));
-header('Content-Description: File Transfer');
-header('Content-Type: application/octet-stream');
-header('Content-Disposition: attachment; filename="' . str_replace('"', '', $fileName) . '"');
-header('Content-Length: ' . filesize($fullPath));
-header('Cache-Control: private, max-age=0, must-revalidate');
-readfile($fullPath);
-exit;
+send_helpdesk_attachment((string) $attachment['file_path'], (string) $attachment['file_name']);
