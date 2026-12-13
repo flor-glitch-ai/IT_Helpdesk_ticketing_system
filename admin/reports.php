@@ -57,8 +57,9 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
     $rows = $expStmt->fetchAll(PDO::FETCH_ASSOC);
 
     header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename="helpdesk_report_' . date('Ymd_His') . '.csv"');
+    header('Content-Disposition: attachment; filename="ticket_report_' . date('Y-m-d') . '.csv"');
     $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
     fputcsv($out, ['Ticket Number', 'Title', 'Category', 'Priority', 'Status', 'Requester', 'Assignee', 'Created At', 'Updated At'], escape: '');
     foreach ($rows as $r) {
         $cells = array_map(static function (mixed $value): mixed {

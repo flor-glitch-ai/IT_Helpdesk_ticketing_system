@@ -327,8 +327,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 </div>
 
+                <p style="text-align:right; margin-top:.25rem;">
+                    <a href="#" style="color:#60a5fa;" onclick="document.getElementById('forgot-modal').showModal(); return false;">Forgot password?</a>
+                </p>
 
-                <!-- SIGN IN BUTTON -->
+                <dialog id="forgot-modal" style="max-width:420px; width:90vw; background:#11273e; color:#fff; border:1px solid #1e3a5f; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.4); padding:1.5rem;">
+                    <button type="button" onclick="this.closest('dialog').close()" style="position:absolute; top:.5rem; right:.75rem; background:none; border:none; color:#fff; font-size:1.2rem; cursor:pointer;">&times;</button>
+                    <h3 style="margin:0 0 .5rem; display:flex; align-items:center; gap:.5rem;"> Password Recovery</h3>
+                    <p style="color:#cbd5e1; margin:.5rem 0 1rem;">Contact your administrator to request a temporary password. After verification via email OTP, you must replace the temporary password on first login.</p>
+                    <button type="button" onclick="this.closest('dialog').close()" style="background:#2563eb; color:#fff; border:none; padding:.5rem 1rem; border-radius:6px; cursor:pointer;">Understood</button>
+                </dialog>
                 <button
                     class="btn primary full login-submit"
                     type="submit">
