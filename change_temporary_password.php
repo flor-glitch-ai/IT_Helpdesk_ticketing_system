@@ -61,19 +61,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Change Temporary Password | IT Helpdesk</title>
-    <link rel="stylesheet" href="<?= e(app_url('assets/css/style.css')) ?>">
+    <title>Set Your New Password | IT Helpdesk</title>
+    <link rel="stylesheet" href="<?= e(app_url('assets/css/login.css')) ?>">
+    <link rel="stylesheet" href="<?= e(app_url('assets/css/password-setup.css')) ?>">
+    <script defer src="<?= e(app_url('assets/js/password-setup.js')) ?>"></script>
 </head>
 <body class="auth-body">
-    <main class="form-card narrow">
-        <h1>Change Temporary Password</h1>
-        <?php if ($error): ?><div class="alert error" role="alert"><?= e($error) ?></div><?php endif; ?>
+<div class="auth-layout password-setup">
+    <div class="auth-art" aria-hidden="true"></div>
+    <main class="auth-form-wrap">
+        <header class="login-heading">
+            <div class="auth-brand"><span class="brand-mark" aria-hidden="true">HD</span>IT HELPDESK</div>
+            <h1>Set Your New Password</h1>
+            <p>Replace your temporary password to secure your account and finish signing in.</p>
+        </header>
+        <?php if ($error): ?><div class="setup-error" role="alert"><?= e($error) ?></div><?php endif; ?>
         <form method="post" class="form-stack">
             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
-            <label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="72" required></label>
-            <label>Confirm password<input type="password" name="confirm" autocomplete="new-password" minlength="12" maxlength="72" required></label>
-            <button class="btn primary">Change Password</button>
+            <?php foreach (['password' => 'New password', 'confirm' => 'Confirm password'] as $field => $label): ?>
+            <div class="auth-field">
+                <label for="<?= $field ?>"><?= $label ?></label>
+                <div class="input-wrapper">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="5" y="10" width="14" height="11" rx="2"/>
+                        <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>
+                    </svg>
+                    <input type="password" id="<?= $field ?>" name="<?= $field ?>" autocomplete="new-password"
+                           minlength="12" maxlength="72" required
+                           aria-describedby="<?= $field === 'password' ? 'rules strength' : 'match' ?>">
+                    <button type="button" class="password-toggle" aria-controls="<?= $field ?>"
+                            aria-label="Show <?= strtolower($label) ?>" hidden>
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                            <path class="slash" d="M3 3l18 18"/>
+                        </svg>
+                    </button>
+                </div>
+                <?php if ($field === 'password'): ?>
+                    <div class="strength" hidden>
+                        <span class="track" aria-hidden="true"></span>
+                        <span id="strength" role="status">Strength</span>
+                    </div>
+                    <p id="rules">Use at least 12 characters and no more than 72 bytes. Some characters use multiple bytes. Choose a password different from your temporary one.</p>
+                <?php else: ?>
+                    <span id="match" role="status"></span>
+                <?php endif; ?>
+            </div>
+            <?php endforeach; ?>
+            <button type="submit" class="login-submit">Update Password &amp; Continue</button>
         </form>
     </main>
+</div>
 </body>
 </html>

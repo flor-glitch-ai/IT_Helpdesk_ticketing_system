@@ -1,5 +1,11 @@
 # VirtualBox MySQL deployment checklist
 
+## Password setup UI
+
+Deploy `change_temporary_password.php`, `assets/css/password-setup.css` and `assets/js/password-setup.js` together. The page also loads the existing `assets/css/login.css` and `assets/images/login-support.jpg`. This UI update requires no migration, SMTP change or Apache configuration change. See [OTP setup](OTP_SETUP.md) for first-time installation.
+
+Opening the password setup URL without a verified pending session should redirect to login. During the next authorized onboarding, check the centered card, both visibility controls, strength and matching feedback, and the dashboard redirect after replacement. Strength is advisory. The server enforces the password rules.
+
 The existing application uses Apache and PHP in WSL and connects to the `it_helpdesk` schema in the VirtualBox Ubuntu VM. Leave the existing Apache symlink, the old `/it-helpdesk/` mount, and `config/database.php` in place. The checked server version is MySQL `8.0.42-0ubuntu0.20.04.1`. The application probes used existing credentials internally and returned only metadata and aggregate counts.
 
 ## A. Windows PowerShell

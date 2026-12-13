@@ -8,6 +8,14 @@ Apache enabled the separately scoped live configuration, passed syntax validatio
 
 **Live smoke test passed.** An existing Admin signed in and created a Demo Employee. The Employee verified the code delivered through Gmail, completed mandatory password replacement and signed in again without OTP. The Employee created ticket 2, the Admin resolved it and the Employee saw the resolution. The pilot account and resolved ticket were retained. The lab results below are separate.
 
+## Password setup UI follow-up
+
+The operational Apache mount resolves to the updated checkout. Anonymous access to the password setup page returned HTTP 302 to login. Both stylesheets, the password setup script and the background image matched their local files byte for byte over HTTP. PHP lint passed. The PHP request handler through the closing PHP tag matched the previously deployed version after line-ending normalization.
+
+The isolated WSL Apache template preview passed Chrome checks at 320, 768 and 1366 CSS pixels for card centering and fit, both visibility controls, strength and match feedback, multibyte length handling and CSRF field presence. The card reached its 440 px maximum on tablet and desktop.
+
+The live Gmail and password replacement results above predate the visual update. No authenticated live rendering of the redesigned card was observed during this follow-up. No additional account, password reset or OTP was requested.
+
 ## VirtualBox integration run on branch rai
 
 The private connection and mail files both passed owner, non-symlink and mode 600 checks. The isolated test used a separate Apache process on Ubuntu WSL loopback port 18769 with its own application copy, PHP session directory and database adapter. It excluded operational config. The adapter checked the authenticated account, selected database, TLS cipher and lack of visibility of the operational database. The lab used encrypted MySQL transport without server certificate identity verification. Gmail STARTTLS certificate verification succeeded.
