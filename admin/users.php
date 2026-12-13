@@ -346,6 +346,16 @@ $pageTitle = 'User Management';
 require __DIR__ . '/../includes/header.php';
 ?>
 
+<style>
+#account-form { width: 100%; max-width: none; }
+#account-form .card-heading { text-align: left; display: flex; flex-direction: column; }
+#account-form .form-stack { gap: 12px; }
+#account-form .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#account-form input, #account-form select { height: 44px; }
+#account-form .muted { background: #eef4ff; padding: 8px 12px; border-radius: 6px; width: 100%; }
+#account-form .form-actions { display: flex; justify-content: space-between; align-items: center; }
+@media (max-width: 640px) { #account-form .form-row { grid-template-columns: 1fr; } }
+</style>
 <div class="admin-page">
 
     <?php if ($error): ?>
@@ -427,17 +437,19 @@ require __DIR__ . '/../includes/header.php';
                            <?= $isEditing ? '' : 'required' ?>
                            placeholder="<?= $isEditing ? 'Leave blank to keep current password' : 'At least 8 characters' ?>">
                 </label>
-                <?php elseif (!$isEditing): ?>
-                    <p class="muted">A temporary password will be generated when the account is created.</p>
                 <?php endif; ?>
             </div>
+
+            <?php if ($automaticPasswords && !$isEditing): ?>
+                <p class="muted">A temporary password will be generated when the account is created.</p>
+            <?php endif; ?>
 
             <label class="checkbox-label">
                 <input type="checkbox" name="is_active" value="1" <?= (int) $formValues['is_active'] === 1 ? 'checked' : '' ?>>
                 Active Account
             </label>
 
-            <div class="form-actions">
+            <div class="form-actions" style="justify-content:flex-end;">
                 <button type="submit" class="btn primary">
                     <?= $isEditing ? 'Save Changes' : 'Create Account' ?>
                 </button>

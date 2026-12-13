@@ -668,16 +668,19 @@ require __DIR__ . '/../includes/header.php';
                         <button type="submit" class="btn primary full">Save Ticket Changes</button>
                     </form>
                     <?php if ($technicians): ?>
-                        <form method="post" class="form-stack">
+                        <form method="post" class="form-stack" id="reassign-form">
                             <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                             <input type="hidden" name="action" value="reassign">
-                            <label>Reassign to<select name="assignee" required>
-                                <option value="">Select technician</option>
-                                <?php foreach ($technicians as $technician): ?>
-                                    <option value="<?= (int) $technician['id'] ?>"><?= e($technician['name']) ?></option>
-                                <?php endforeach; ?>
-                            </select></label>
-                            <button class="btn secondary" data-confirm="Transfer this ticket to the selected technician?">Reassign Ticket</button>
+                            <div id="reassign-fields" hidden>
+                                <label>Reassign to<select name="assignee" required>
+                                    <option value="">Select technician</option>
+                                    <?php foreach ($technicians as $technician): ?>
+                                        <option value="<?= (int) $technician['id'] ?>"><?= e($technician['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </select></label>
+                                <button class="btn secondary" type="submit">Confirm Reassignment</button>
+                            </div>
+                            <button type="button" class="btn secondary" id="reassign-btn" onclick="if(confirm('Are you sure you want to reassign this ticket?')){document.getElementById('reassign-fields').hidden=false;this.hidden=true;}">Reassign Ticket</button>
                         </form>
                     <?php endif; ?>
 
