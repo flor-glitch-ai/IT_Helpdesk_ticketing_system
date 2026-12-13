@@ -678,3 +678,10 @@
         padding: 20px;
     }
 }
+/* Employee My Tickets layout */
+.user-content-card { padding: 1rem; }
+.ticket-filter-form { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin:.75rem 0; }
+.ticket-search { flex:1 1 240px; }
+.ticket-filter { flex:0 1 160px; }
+.ticket-filter-actions { display:flex; gap:.5rem; }
+.status-badge { display:inline-block; padding:.15rem .5rem; border-radius:4px; font-size:.85rem; font-weight:600; }

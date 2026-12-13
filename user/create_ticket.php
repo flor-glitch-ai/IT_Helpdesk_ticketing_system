@@ -239,7 +239,6 @@ require __DIR__ . '/../includes/header.php';
 
         <label>
             Description
-            <small>Formatting supports **bold**, *italic*, and `code`.</small>
             <textarea
                 name="description"
                 rows="7"
