@@ -6,7 +6,7 @@ The database identifiers are `user` for Employee, `it_staff` for IT Staff and `a
 | --- | --- | --- | --- |
 | Ticket creation | Submit as requester | Works in staff queue | Manage existing tickets |
 | Ticket visibility | Own tickets | Own assignments and unassigned active queue | All tickets |
-| Ticket replies and downloads | Own public conversation and ticket attachments | Scoped to the staff queue and assignment rules | All ticket conversations and attachments |
+| Ticket replies | Own public conversation | Scoped to the staff queue and assignment rules | All ticket conversations |
 | Internal notes | No access | Read on visible tickets. Write only when assigned. | Read and write |
 | Ticket assignment | View assigned staff on own tickets | Claim unassigned tickets. Transfer own active tickets to an active technician. | Assign or reassign eligible staff or admin accounts |
 | Priority and status | Confirm resolution, close a resolved ticket, or reopen a resolved or closed ticket with a reason | Update an assigned active ticket within allowed transitions | Update all tickets within allowed transitions |
@@ -19,13 +19,15 @@ The database identifiers are `user` for Employee, `it_staff` for IT Staff and `a
 
 | Capability | Employee | IT Staff | Admin |
 | --- | --- | --- | --- |
-| Published articles and files | Read, search and filter | Read, search and filter | Review and manage |
+| Published articles | Read, search and filter | Read, search and filter | Review and manage |
 | Draft and pending article access | No access | Own revisions | All revisions |
-| Authoring and revision | No access | Create drafts, upload draft files, submit, and create new versions from reviewed or published work | Review submitted work |
+| Authoring and revision | No access | Create drafts, submit, and create new versions of own work | Create, edit, save drafts, publish directly and review submissions |
 | Private history and feedback | No access | Own revisions | All revisions |
 | Approve, publish, reject or request changes | No access | No access | Allowed from the appropriate status |
 | Unpublish, archive and category management | No access | No access | Allowed |
 
-The author saves a Draft then submits it as Pending Approval. An Admin may request changes, reject, approve, or approve and publish. An Approved version may be published later. A new Draft from a rejected or returned version preserves the reviewed version and its feedback history. The published version remains visible during review of a replacement. Publishing the replacement archives the previously published version. An Admin can also unpublish or archive the current version directly. Downloads check publication state and reviewer or author access on each request.
+IT Staff can save a draft or select **Submit for Approval** directly. The revision becomes Pending Approval and is locked for review. Admins open **Pending Approval** and choose **Approve & Publish**, **Reject** or **Request Changes**. Approval publishes immediately. Rejection and change requests require feedback. Authors can revise and resubmit without losing the reviewed version or its history.
 
-With approval disabled, the application uses its legacy Knowledge Base routes. The strict approval workflow requires the migration and rollout flag.
+Only Published revisions appear in Employee search, listings and direct article views. A published version stays visible while its replacement is under review. Publishing the replacement archives the previous version. Unpublishing returns a revision to Approved, which is hidden until republished. Archived revisions remain in history. The article library is text only.
+
+The Knowledge Base requires migrations 003 and 008 and `HELPDESK_KB_APPROVAL=1`. When disabled, the role pages return 503 to prevent access through the unreviewed legacy table.

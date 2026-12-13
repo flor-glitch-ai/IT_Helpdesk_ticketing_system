@@ -1421,7 +1421,7 @@ table td strong {
 }
 
 /* =========================================================
-   17. KNOWLEDGE BASE, REPORTS, CHARTS & ATTACHMENTS
+   17. KNOWLEDGE BASE, REPORTS & CHARTS
 ========================================================= */
 
 .kb-grid {
@@ -1507,35 +1507,6 @@ table td strong {
     background: var(--navy-deep);
 }
 
-.attachment-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.attachment-link {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 9px 12px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-sm);
-    background: var(--bg-card-subtle);
-    font-size: 13px;
-    color: var(--dark-text);
-}
-
-.attachment-link:hover {
-    border-color: var(--primary-blue);
-    background: var(--ice-blue);
-}
-
-.attachment-link small {
-    color: var(--primary-blue);
-    font-weight: 600;
-}
-
 .inline-status-form select {
     min-height: 34px;
     padding: 5px 10px;
@@ -1580,10 +1551,4 @@ body.dialog-open {
 
 .ticket-pager {
     padding: 0.75rem 1rem;
-}
-
-.attachment-preview {
-    max-width: 100%;
-    max-height: 12rem;
-    object-fit: contain;
 }

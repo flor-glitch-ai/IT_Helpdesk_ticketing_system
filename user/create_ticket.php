@@ -37,7 +37,7 @@ $priorities = [
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    verify_csrf();
+    verify_ticket_post();
 
     $title = post_text('title');
     $description = post_text('description');
@@ -123,21 +123,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$response, $ticketId]);
             }
             $pdo->commit();
-            $uploadErr = null;
-
-            if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-                $uploadErr = handle_ticket_attachment_upload($pdo, $ticketId, (int) $user['id'], $_FILES['attachment']);
-            }
 
             notify_user($pdo, (int) $user['id'], 'Ticket submitted', 'Your ticket ' . $ticketNumber . ' has been received.');
             notify_admins($pdo, 'New ticket submitted', $ticketNumber . ': ' . $title, (int) $user['id']);
             log_audit($pdo, (int)$user['id'], 'Ticket created', $ticketNumber);
 
-            flash(
-                $uploadErr ? 'warning' : 'success',
-                'Your support ticket has been submitted. Ticket No: ' . $ticketNumber
-                    . ($uploadErr ? ' Attachment skipped: ' . $uploadErr : '')
-            );
+            flash('success', 'Your support ticket has been submitted. Ticket No: ' . $ticketNumber);
 
             redirect('ticket_view.php?id=' . $ticketId);
 
@@ -189,7 +180,7 @@ require __DIR__ . '/../includes/header.php';
         </div>
     <?php endif; ?>
 
-    <form method="POST" enctype="multipart/form-data" class="form-stack">
+    <form method="POST" class="form-stack">
 
         <input
             type="hidden"
@@ -256,16 +247,6 @@ require __DIR__ . '/../includes/header.php';
                 placeholder="Describe your issue. Include any error messages and explain when the problem started."
             ><?= e(post_text('description')) ?></textarea>
         </label>
-
-        <label>
-            Attachment (Optional — Images, PDF, DOC, TXT, LOG, CSV, XLSX up to 5 MB)
-            <input type="file" data-attachment-input name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.log,.doc,.docx,.csv,.xlsx">
-        </label>
-        <div class="form-actions" data-attachment-controls hidden>
-            <span role="status" data-attachment-name>Drop a file on the file input or browse.</span>
-            <button type="button" class="btn secondary" data-remove-attachment hidden>Remove File</button>
-        </div>
-        <img class="attachment-preview" data-attachment-preview alt="Selected attachment preview" hidden>
 
         <div class="form-actions">
             <a href="dashboard.php" class="btn secondary">

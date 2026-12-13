@@ -92,6 +92,15 @@ function verify_csrf(): void
     }
 }
 
+function verify_ticket_post(): void
+{
+    verify_csrf();
+    if (!empty($_FILES)) {
+        http_response_code(415);
+        exit('Ticket forms accept text only.');
+    }
+}
+
 function log_history(PDO $pdo, int $ticketId, int $userId, string $field, ?string $old, ?string $new): void
 {
     $stmt = $pdo->prepare(

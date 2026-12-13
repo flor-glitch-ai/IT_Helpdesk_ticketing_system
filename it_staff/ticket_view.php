@@ -79,7 +79,7 @@ $allowedStatuses = [
 // Handle actions.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    verify_csrf();
+    verify_ticket_post();
 
     $action = $_POST['action'] ?? '';
     if ($action === 'internal_note') {
@@ -368,7 +368,7 @@ $historyStmt = $pdo->prepare("
     LEFT JOIN users u  ON u.id = h.changed_by
     LEFT JOIN users uo ON h.field_changed = 'assigned_to' AND h.old_value REGEXP '^[0-9]+$' AND uo.id = CAST(h.old_value AS UNSIGNED)
     LEFT JOIN users un ON h.field_changed = 'assigned_to' AND h.new_value REGEXP '^[0-9]+$' AND un.id = CAST(h.new_value AS UNSIGNED)
-    WHERE h.ticket_id = ?
+    WHERE h.ticket_id = ? AND h.field_changed NOT IN ('attachment', 'attachments', 'attachment_id')
     ORDER BY h.created_at DESC, h.id DESC
 ");
 
@@ -390,10 +390,6 @@ $formatHistoryVal = static function (array $item, string $side): string {
 $isAssignedToMe = (int)($ticket['assigned_to'] ?? 0) === $userId;
 $isUnassigned = $ticket['assigned_to'] === null;
 $isCompleted = in_array($ticket['status'], ['Resolved', 'Closed'], true);
-
-$attStmt = $pdo->prepare('SELECT id, file_name, created_at FROM ticket_attachments WHERE ticket_id = ? ORDER BY created_at DESC');
-$attStmt->execute([$ticketId]);
-$attachments = $attStmt->fetchAll(PDO::FETCH_ASSOC);
 
 $pageTitle = 'Ticket Details';
 
@@ -690,22 +686,6 @@ require __DIR__ . '/../includes/header.php';
                     <p class="muted">
                         Assigned to <?= e($ticket['assignee']) ?>.
                     </p>
-                <?php endif; ?>
-            </div>
-
-            <div class="form-card">
-                <h3>Attachments</h3>
-                <?php if (!$attachments): ?>
-                    <p class="muted">No files attached.</p>
-                <?php else: ?>
-                    <div class="attachment-list">
-                        <?php foreach ($attachments as $att): ?>
-                            <a href="<?= e(app_url('downdload_attachment.php')) ?>?id=<?= (int) $att['id'] ?>" class="attachment-link">
-                                <span><?= e($att['file_name']) ?></span>
-                                <small>Download</small>
-                            </a>
-                        <?php endforeach; ?>
-                    </div>
                 <?php endif; ?>
             </div>
 

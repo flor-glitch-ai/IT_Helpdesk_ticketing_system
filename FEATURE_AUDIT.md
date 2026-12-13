@@ -1,5 +1,7 @@
 # Feature audit
 
+Historical findings follow. See [final verification](TEST_REPORT.md) for the deployed workflow and retirement of ticket and article files.
+
 Initial review of branch `rai` at `f61a145`. Live MySQL metadata was queried read-only. Source inspection does not establish end-to-end correctness.
 
 | Feature | Initial status | Initial finding |

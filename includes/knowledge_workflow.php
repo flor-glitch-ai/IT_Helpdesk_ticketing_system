@@ -12,7 +12,16 @@ function kb_record_event(PDO $pdo, int $revisionId, int $actor, string $action, 
         ->execute([$revisionId, $actor, $action, $feedback !== '' ? $feedback : null]);
 }
 
-function kb_apply_action(PDO $pdo, array $user): void
+function kb_require_workflow(): void
+{
+    header('Cache-Control: no-store');
+    if (!knowledge_workflow_enabled()) {
+        http_response_code(503);
+        exit('Knowledge Base review is not configured yet.');
+    }
+}
+
+function kb_apply_action(PDO $pdo, array $user): int
 {
     $action = post_text('action');
     $role = normalized_role($user);
@@ -21,7 +30,18 @@ function kb_apply_action(PDO $pdo, array $user): void
     }
     $admin = $role === 'admin';
     $actor = (int) $user['id'];
-    $revisionId = filter_input(INPUT_POST, 'revision', FILTER_VALIDATE_INT) ?: 0;
+    $revisionId = filter_input(INPUT_POST, 'revision', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (array_key_exists('revision', $_POST) && !$revisionId) {
+        throw new DomainException('Invalid article revision.', 400);
+    }
+    $revisionId = $revisionId ?: 0;
+    $allowed = $admin
+        ? ['save', 'save_publish', 'category_add', 'category_rename', 'category_toggle', 'approve',
+           'approve_publish', 'reject', 'changes', 'publish', 'unpublish', 'archive']
+        : ['save', 'save_submit', 'submit'];
+    if (!in_array($action, $allowed, true)) {
+        throw new DomainException('Access denied.', 403);
+    }
     $article = null;
     $revision = null;
     $notice = null;
@@ -34,27 +54,14 @@ function kb_apply_action(PDO $pdo, array $user): void
             $stmt->execute([$revisionId]);
             $article = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$article || (!$admin && (int) $article['author_id'] !== $actor)) {
-                throw new DomainException('Article is unavailable.');
+                throw new DomainException('Article is unavailable.', 404);
             }
-            $stmt = $pdo->prepare('SELECT * FROM kb_revisions WHERE id = ?');
+            $stmt = $pdo->prepare('SELECT * FROM kb_revisions WHERE id = ? FOR UPDATE');
             $stmt->execute([$revisionId]);
             $revision = $stmt->fetch(PDO::FETCH_ASSOC);
         }
 
-        if (!$admin && $action === 'attachment') {
-            if (!$revision || $revision['status'] !== 'Draft'
-                || ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
-                throw new DomainException('Choose a file for an editable draft.');
-            }
-            $error = store_helpdesk_attachment($_FILES['attachment'],
-                static function (string $name, string $path) use ($pdo, $revisionId): void {
-                    $pdo->prepare('INSERT INTO kb_revision_attachments (revision_id, file_name, file_path) VALUES (?, ?, ?)')
-                        ->execute([$revisionId, $name, $path]);
-                });
-            if ($error) {
-                throw new DomainException($error);
-            }
-        } elseif ($admin && in_array($action, ['category_add', 'category_rename', 'category_toggle'], true)) {
+        if ($admin && in_array($action, ['category_add', 'category_rename', 'category_toggle'], true)) {
             if ($action === 'category_add' || $action === 'category_rename') {
                 $name = post_text('name');
                 if ($name === '' || strlen($name) > 50) {
@@ -74,7 +81,7 @@ function kb_apply_action(PDO $pdo, array $user): void
                 $pdo->prepare('UPDATE kb_categories SET is_active = NOT is_active WHERE id = ?')
                     ->execute([filter_input(INPUT_POST, 'category_id', FILTER_VALIDATE_INT)]);
             }
-        } elseif (!$admin && $action === 'save') {
+        } elseif (in_array($action, ['save', 'save_publish', 'save_submit'], true)) {
             $title = post_text('title');
             $summary = post_text('summary');
             $content = post_text('content');
@@ -98,30 +105,34 @@ function kb_apply_action(PDO $pdo, array $user): void
                 $latest->execute([$articleId]);
                 $version = (int) $latest->fetchColumn();
                 if ($version !== (int) $revision['version']
-                    || !in_array($revision['status'], ['Draft', 'Rejected', 'Changes Requested', 'Published', 'Archived'], true)) {
+                    || (!in_array($revision['status'], ['Draft', 'Rejected', 'Changes Requested', 'Published', 'Archived'], true)
+                        && !($admin && $revision['status'] === 'Approved'))) {
                     throw new DomainException('This version cannot be edited. Open the latest version.');
                 }
                 if ($revision['status'] === 'Draft') {
                     $pdo->prepare('UPDATE kb_revisions SET title = ?, summary = ?, content = ?, category_id = ? WHERE id = ?')
                         ->execute([$title, $summary, $content, $categoryId, $revisionId]);
-                    $pdo->commit();
-                    return;
+                    $revision['content'] = $content;
                 }
                 $version++;
             }
-            $pdo->prepare("INSERT INTO kb_revisions (article_id, version, title, summary, content, category_id, status)
-                VALUES (?, ?, ?, ?, ?, ?, 'Draft')")->execute([$articleId, $version, $title, $summary, $content, $categoryId]);
-            $priorRevision = $revisionId;
-            $revisionId = (int) $pdo->lastInsertId();
-            if ($priorRevision) {
-                $pdo->prepare('INSERT INTO kb_revision_attachments (revision_id, file_name, file_path)
-                    SELECT ?, file_name, file_path FROM kb_revision_attachments WHERE revision_id = ?')
-                    ->execute([$revisionId, $priorRevision]);
+            if (($revision['status'] ?? null) !== 'Draft') {
+                $pdo->prepare("INSERT INTO kb_revisions (article_id, version, title, summary, content, category_id, status)
+                    VALUES (?, ?, ?, ?, ?, ?, 'Draft')")->execute([$articleId, $version, $title, $summary, $content, $categoryId]);
+                $revisionId = (int) $pdo->lastInsertId();
+                kb_record_event($pdo, $revisionId, $actor, 'Draft created');
+                $article ??= ['id' => $articleId, 'author_id' => $actor];
+                $revision = ['status' => 'Draft', 'content' => $content, 'version' => $version];
             }
-            kb_record_event($pdo, $revisionId, $actor, 'Draft created');
-        } else {
+        }
+
+        if ($action === 'save_submit') {
+            $action = 'submit';
+        }
+        if (!in_array($action, ['category_add', 'category_rename', 'category_toggle', 'save'], true)) {
             $transitions = $admin ? [
-                'approve' => [['Pending Approval'], 'Approved'],
+                'save_publish' => [['Draft'], 'Published'],
+                'approve' => [['Pending Approval'], 'Published'],
                 'approve_publish' => [['Pending Approval'], 'Published'],
                 'reject' => [['Pending Approval'], 'Rejected'],
                 'changes' => [['Pending Approval'], 'Changes Requested'],
@@ -164,7 +175,7 @@ function kb_apply_action(PDO $pdo, array $user): void
             if ($action === 'submit') {
                 $fields[] = 'submitted_at = CURRENT_TIMESTAMP';
             }
-            if (in_array($action, ['approve', 'approve_publish'], true)) {
+            if (in_array($action, ['approve', 'approve_publish', 'save_publish'], true)) {
                 $fields[] = 'approved_at = CURRENT_TIMESTAMP';
             }
             if ($status === 'Published') {
@@ -196,11 +207,5 @@ function kb_apply_action(PDO $pdo, array $user): void
             notify_admins($pdo, $notice[1], $notice[2], $actor);
         }
     }
-}
-
-function kb_attachments(PDO $pdo, int $revisionId): array
-{
-    $stmt = $pdo->prepare('SELECT id, file_name FROM kb_revision_attachments WHERE revision_id = ? ORDER BY id');
-    $stmt->execute([$revisionId]);
-    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    return $revisionId;
 }

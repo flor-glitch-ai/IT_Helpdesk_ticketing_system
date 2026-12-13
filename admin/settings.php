@@ -14,7 +14,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'site_name'         => trim($_POST['site_name'] ?? 'IT Help Desk'),
         'support_email'     => trim($_POST['support_email'] ?? ''),
         'default_sla_hours' => (string) max(1, (int) ($_POST['default_sla_hours'] ?? 24)),
-        'allow_attachments' => isset($_POST['allow_attachments']) ? '1' : '0',
     ];
 
     $stmt = $pdo->prepare('
@@ -34,7 +33,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $siteName        = get_system_setting($pdo, 'site_name', 'IT Help Desk');
 $supportEmail    = get_system_setting($pdo, 'support_email', 'support@example.com');
 $defaultSlaHours = get_system_setting($pdo, 'default_sla_hours', '24');
-$allowAttach     = get_system_setting($pdo, 'allow_attachments', '1') === '1';
 
 $auditLogs = $pdo->query("
     SELECT l.*, CONCAT_WS(' ', u.first_name, u.last_name) AS actor
@@ -80,12 +78,6 @@ require __DIR__ . '/../includes/header.php';
                     Default SLA Deadline (Hours)
                     <input type="number" name="default_sla_hours" min="1" max="720" value="<?= e($defaultSlaHours) ?>">
                 </label>
-                <div style="display:flex;align-items:flex-end;padding-bottom:8px;">
-                    <label class="checkbox-label">
-                        <input type="checkbox" name="allow_attachments" value="1" <?= $allowAttach ? 'checked' : '' ?>>
-                        Allow ticket file attachments
-                    </label>
-                </div>
             </div>
 
             <div class="form-actions">

@@ -51,7 +51,7 @@ $error = '';
 // Process user comment or satisfaction rating.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    verify_csrf();
+    verify_ticket_post();
 
     $action = $_POST['action'] ?? 'comment';
 
@@ -146,19 +146,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $comment
                 ]);
 
-                $uploadErr = null;
-                if (!empty($_FILES['attachment']) && ($_FILES['attachment']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-                    $uploadErr = handle_ticket_attachment_upload($pdo, $ticketId, $userId, $_FILES['attachment']);
-                }
-
                 if (!empty($ticket['assigned_to']) && (int) $ticket['assigned_to'] !== $userId) {
                     notify_user($pdo, (int) $ticket['assigned_to'], 'New user comment', 'Requester commented on ' . $ticket['ticket_number']);
                 } else {
                     notify_admins($pdo, 'New user comment', 'Requester commented on ' . $ticket['ticket_number'], $userId);
                 }
 
-                flash($uploadErr ? 'warning' : 'success', 'Your comment was submitted.'
-                    . ($uploadErr ? ' Attachment skipped: ' . $uploadErr : ''));
+                flash('success', 'Your comment was submitted.');
 
                 redirect('ticket_view.php?id=' . $ticketId);
 
@@ -171,11 +165,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
-
-// Get ticket attachments.
-$attStmt = $pdo->prepare('SELECT id, file_name, created_at FROM ticket_attachments WHERE ticket_id = ? ORDER BY created_at DESC');
-$attStmt->execute([$ticketId]);
-$attachments = $attStmt->fetchAll(PDO::FETCH_ASSOC);
 
 // Get existing satisfaction rating.
 $ratStmt = $pdo->prepare('SELECT rating, feedback, created_at FROM satisfaction_ratings WHERE ticket_id = ? AND user_id = ? LIMIT 1');
@@ -265,7 +254,7 @@ require __DIR__ . '/../includes/header.php';
                 </div>
 
                 <?php if ($ticket['status'] !== 'Closed'): ?>
-                    <form method="POST" enctype="multipart/form-data" class="form-stack comment-form">
+                    <form method="POST" class="form-stack comment-form">
                         <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                         <input type="hidden" name="action" value="comment">
 
@@ -278,11 +267,6 @@ require __DIR__ . '/../includes/header.php';
                                 required
                                 placeholder="Type your message here..."
                             ></textarea>
-                        </label>
-
-                        <label>
-                            Attach File (Optional)
-                            <input type="file" name="attachment" accept=".jpg,.jpeg,.png,.gif,.pdf,.txt,.log,.doc,.docx,.csv,.xlsx">
                         </label>
 
                         <div class="form-actions">
@@ -405,22 +389,6 @@ require __DIR__ . '/../includes/header.php';
                     <span>Last Updated</span>
                     <strong><?= e(date('M j, Y g:i A', strtotime($ticket['updated_at']))) ?></strong>
                 </div>
-            </div>
-
-            <div class="form-card">
-                <h3>Attachments</h3>
-                <?php if (!$attachments): ?>
-                    <p class="muted">No files attached.</p>
-                <?php else: ?>
-                    <div class="attachment-list">
-                        <?php foreach ($attachments as $att): ?>
-                            <a href="<?= e(app_url('downdload_attachment.php')) ?>?id=<?= (int) $att['id'] ?>" class="attachment-link">
-                                <span><?= e($att['file_name']) ?></span>
-                                <small>Download</small>
-                            </a>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
             </div>
 
         </aside>

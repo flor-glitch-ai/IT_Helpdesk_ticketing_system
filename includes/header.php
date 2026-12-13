@@ -40,6 +40,10 @@ $initialNotifications = $notifUserId ? get_user_notifications($notifPdo, $notifU
     <?php elseif ($isUser): ?>
         <link rel="stylesheet" href="<?= e(app_url('assets/css/user.css')) ?>">
     <?php endif; ?>
+    <?php if ($currentPage === 'knowledge_base.php'): ?>
+        <link rel="stylesheet" href="<?= e(app_url('assets/css/knowledge.css')) ?>">
+        <script defer src="<?= e(app_url('assets/js/knowledge.js')) ?>"></script>
+    <?php endif; ?>
 </head>
 
 <body>

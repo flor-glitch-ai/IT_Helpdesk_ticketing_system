@@ -7,7 +7,6 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/deployment_schema.php';
-require_once __DIR__ . '/../includes/attachment_storage.php';
 
 $targets = helpdesk_feature_schema() + [
     'Internal notes' => ['ticket_internal_notes' => ['id', 'ticket_id', 'author_id', 'body', 'created_at']],
@@ -32,6 +31,4 @@ foreach ($targets as $feature => $required) {
     echo $feature, $flag, ' — ', $missing ? 'missing ' . implode(', ', $missing) : 'schema present', PHP_EOL;
     $ready = $ready && !$missing;
 }
-$directory = private_attachment_directory();
-echo $directory && is_writable($directory) ? "Private storage is writable for this process.\n" : "Private storage is unavailable to this process.\n";
-exit($ready && $directory && is_writable($directory) ? 0 : 2);
+exit($ready ? 0 : 2);

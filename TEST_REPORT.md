@@ -1,5 +1,16 @@
 # Test report
 
+## Final submission on rai
+
+- **Operational WSL Apache and VirtualBox MySQL.** The [authentication report](OTP_TEST_REPORT.md) records live Admin login, Gmail verification, mandatory password replacement, subsequent permanent login and ticket resolution. The later password UI was checked separately in an isolated browser preview.
+- **Ticket regression on isolated MySQL.** All three roles viewed and replied to a text ticket. Assignment, resolution, reopening, High priority, SLA deadline, notifications and history passed. File submissions returned 415 without creating attachment rows.
+- **Knowledge Base on isolated MySQL.** Drafts, submission, review, rejection feedback, revision, resubmission, direct Admin publishing, publication replacement and published-only Employee browsing passed. Role, ownership, CSRF and direct URL checks passed. File uploads returned 415 and the retired action returned 403. Chrome checked six views at 320, 768 and 1366 pixels, including preview scrolling, focus return and confirmation cancellation.
+- **Final operational checks.** Login and both Knowledge Base assets returned 200. Anonymous requests to all three Knowledge Base pages redirected to login. Both retired download endpoints returned 410 and a direct legacy upload path returned 403. The live database satisfies the committed Knowledge Base schema check.
+
+## Historical test runs before the final rollout
+
+The earlier attachment results below describe retired functionality.
+
 Tests ran against synthetic data in a socket-only MariaDB 11.8.6 instance and local PHP 8.5.4 server. OTP mail was captured by a temporary local transport. It did not reach an external mailbox. Live Apache checks used read-only HTTP requests. No production migrations or operational record changes were made.
 
 | ID | Role | Test | Expected | Actual | Result |

@@ -1,5 +1,9 @@
 # VirtualBox MySQL deployment checklist
 
+## Current demonstration deployment
+
+The WSL Apache mount uses VirtualBox MySQL. Migrations 002, 003, 004, 007 and 008 are already applied. Do not rerun them for the demonstration. Keep temporary passwords, login throttling and Knowledge Base approval enabled. Leave global OTP off so permanent-password accounts sign in normally. The repository schema check expects the historical table from 008 even though file access is retired. The examples below cover provisioning and optional features.
+
 ## Password setup UI
 
 Deploy `change_temporary_password.php`, `assets/css/password-setup.css` and `assets/js/password-setup.js` together. The page also loads the existing `assets/css/login.css` and `assets/images/login-support.jpg`. This UI update requires no migration, SMTP change or Apache configuration change. See [OTP setup](OTP_SETUP.md) for first-time installation.
@@ -70,24 +74,9 @@ done
 
 If the new config fails validation, disable only that fragment with `sudo a2disconf it-helpdesk-private` and rerun `sudo apache2ctl configtest`. The previous live configuration stays active until a successful reload.
 
-### Provision private attachment storage
+### Historical files
 
-**Modifies only new WSL storage directories.** The parent allows traversal by the Apache group. The private child is writable only by the PHP service account. Adjust `www-data` only if Apache uses another account.
-
-```bash
-sudo install -d -o root -g www-data -m 0750 /var/lib/it-helpdesk
-sudo install -d -o www-data -g www-data -m 0700 /var/lib/it-helpdesk/attachments
-sudo -u www-data test -w /var/lib/it-helpdesk/attachments
-```
-
-The current live attachment table was empty and no checkout upload directory was observed. If legacy files appear before deployment, retain the originals and their database paths. The Apache rule blocks direct URLs under the new mount's `uploads` directory while PHP can still serve an authorized download. To use an external copy, first confirm the source is the new checkout's directory, then copy the files to a private path.
-
-```bash
-sudo install -d -o www-data -g www-data -m 0700 /var/lib/it-helpdesk/legacy-tickets
-sudo rsync -a --chown=www-data:www-data --chmod=D700,F600 uploads/tickets/ /var/lib/it-helpdesk/legacy-tickets/
-```
-
-Set `HELPDESK_LEGACY_ATTACHMENT_DIR=/var/lib/it-helpdesk/legacy-tickets` only after verifying the copy and authorizing access through the application's download route. Unset the override to return to the protected checkout fallback. Back up both directories with database backups. Private local storage needs no paid service. Cloud storage would require a configured provider and an implementation that preserves the same download authorization.
+Preserve existing files and metadata in backups. Keep legacy upload paths blocked. Ticket and Knowledge Base download endpoints return HTTP 410.
 
 ### Configure mail and enable features after approval
 
@@ -138,10 +127,8 @@ After the VM steps, create a separate Apache fragment using `sudoedit /etc/apach
 
 ```apache
 <Directory "/var/www/html/IT_Helpdesk_ticketing_system">
-    php_admin_value upload_max_filesize 5M
     php_admin_value post_max_size 8M
     php_admin_value sendmail_path "/usr/bin/msmtp -t"
-    SetEnv HELPDESK_ATTACHMENT_DIR /var/lib/it-helpdesk/attachments
     SetEnv HELPDESK_MAIL_FROM helpdesk@example.org
     SetEnv HELPDESK_REQUIRE_OTP 0
     SetEnv HELPDESK_TEMP_PASSWORDS 0
@@ -254,16 +241,16 @@ If any migration fails, keep its output and stop at that file. MySQL can commit 
 
 ### Operational migration approval gate
 
-**Stop here for explicit approval.** The upgrade targets `it_helpdesk` on the VirtualBox VM. After approval, pause writes from both applications and stop the scheduled jobs. Take and verify a fresh protected backup and attachment snapshot. Check the reviewed migration hashes, then apply `001` through `010` once, in order, using the operational schema. Log each successful file and stop on the first error. Keep the feature flags disabled until WSL's deployment check confirms the required tables and storage.
+**Stop here for explicit approval.** The upgrade targets `it_helpdesk` on the VirtualBox VM. After approval, pause writes from both applications and stop the scheduled jobs. Take and verify a fresh protected backup and attachment snapshot. Check the reviewed migration hashes, then apply `001` through `010` once, in order, using the operational schema. Log each successful file and stop on the first error. Keep the feature flags disabled until WSL's deployment check confirms the required tables.
 
-A safe rollback starts by pausing writes, email and SLA jobs and disabling rollout flags. Preserve the current database and new attachments before restoring. Restore into a distinct schema and reconcile post-deployment activity before changing connections. Avoid a blind restore over the shared schema. See [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
+A safe rollback starts by pausing writes, email and SLA jobs and disabling rollout flags. Preserve the current database and historical files before restoring. Restore into a distinct schema and reconcile post-deployment activity before changing connections. Avoid a blind restore over the shared schema. See [DATABASE_MIGRATIONS.md](DATABASE_MIGRATIONS.md).
 
 ## D. Browser verification after approved rollout
 
 - Open [the new sign-in page](http://localhost/IT_Helpdesk_ticketing_system/login.php) and [the old sign-in page](http://localhost/it-helpdesk/login.php). Verify their styles load.
 - Use dedicated test accounts for each role. Check OTP, wrong and expired codes, resend cooldown, first login with a temporary password, and protected routes before completion.
-- Create a synthetic ticket and verify its attachment through the authorized download URL. Check the other account receives 403 or 404 and the private file has no direct public URL.
-- Author an article as IT Staff and submit it. Use Admin to approve and publish. Check only published content and attachments appear to Employees. Submit a replacement and check the first published version remains visible until the replacement is published.
+- Submit a text ticket, verify file submissions return 415, and check that direct access to legacy files is blocked.
+- Author an article as IT Staff and submit it. Use Admin to approve and publish. Check only published articles appear to Employees. Submit a replacement and check the first published version remains visible until the replacement is published.
 - Check role-specific dashboards, notification scope, styling and any changes to the old application. Use the read-only Apache HTTP checks above for sensitive paths.
 
 
@@ -278,36 +265,4 @@ git diff --ignore-space-at-eol
 git check-ignore --no-index config/database.php .env .env.local uploads/private.txt backups/production.sql run.log
 ```
 
-**Modifies the local Git index.** Stage only after reviewing the working-tree diff. This WSL Bash block checks that the index is empty, stages a normalized patch for existing files, and adds the reviewed new files. The working files keep their current line endings.
-
-```bash
-(
-  set -euo pipefail
-  git diff --cached --quiet
-  git diff --ignore-space-at-eol --binary -- \
-    .gitignore README.md \
-    admin/{knowledge_base,reports,settings,setup_admin,ticket_view,users}.php \
-    api/notifications.php assets/css/shared.css assets/js/app.js downdload_attachment.php \
-    includes/{auth,bootstrap,footer,functions,header}.php \
-    it_staff/{knowledge_base,ticket_view,tickets}.php login.php logout.php test_connection.php \
-    user/{create_ticket,knowledge_base,notifications,ticket_view,tickets}.php users.php \
-    | sed 's/\r$//' | git apply --cached
-  migrations=(migrations/0[01][0-9]_*.sql)
-  test "${#migrations[@]}" -eq 10
-  git add -- DATABASE_MIGRATIONS.md DEPLOYMENT.md FEATURE_AUDIT.md IMPLEMENTATION_REPORT.md ROLE_PERMISSIONS.md TEST_REPORT.md \
-    admin/ticket_configuration.php bin/{check_deployment,check_sla,send_notification_email}.php \
-    change_temporary_password.php deploy/apache/it-helpdesk-private.conf download_kb_attachment.php \
-    includes/{attachment_storage,canned_responses,deployment_schema,internal_ticket_notes,internal_ticket_notes_panel,knowledge_attachments_list,knowledge_workflow,knowledge_workflow_page,login_verification,temporary_password_receipt,temporary_passwords,ticket_configuration,ticket_pagination}.php \
-    it_staff/canned_responses.php "${migrations[@]}" verify_login.php
-  git diff --cached --check
-  git diff --cached --name-status
-)
-```
-
-**Creates a commit after approval.** Review the staged patch before committing. Push separately only after approval.
-
-```bash
-git diff --cached
-git commit -m "feat(helpdesk): secure role workflows and prepare MySQL rollout"
-git push origin rai
-```
+Stage only reviewed paths. Exclude local configuration, credentials, backups, generated dependencies and test fixtures. Check the staged diff before committing and push only to the intended branch.

@@ -1,6 +1,10 @@
 # Implementation report
 
-## Implemented
+## Final submission
+
+The system uses Gmail OTP for temporary-password setup and administrative resets, role-based text ticket workflows and revision-based Knowledge Base approval. Ticket and article uploads and downloads have been retired. Historical records and files are retained. See [test results](TEST_REPORT.md) and [permissions](ROLE_PERMISSIONS.md).
+
+## Historical implementation notes
 
 - Account-session revalidation, session expiry, password and role change invalidation, scoped secure cookies, POST sign-out and protected diagnostics.
 - Optional OTP, credential-attempt throttling, and administrative temporary credentials with forced replacement before dashboard access.

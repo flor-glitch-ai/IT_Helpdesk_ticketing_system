@@ -85,48 +85,6 @@ function initializeApp() {
         });
     });
 
-    const attachmentInput = document.querySelector('[data-attachment-input]');
-    const attachmentControls = document.querySelector('[data-attachment-controls]');
-    if (attachmentInput && attachmentControls) {
-        const filename = attachmentControls.querySelector('[data-attachment-name]');
-        const remove = attachmentControls.querySelector('[data-remove-attachment]');
-        const preview = document.querySelector('[data-attachment-preview]');
-        let previewUrl;
-        attachmentControls.hidden = false;
-        attachmentInput.addEventListener('dragover', event => event.preventDefault());
-        attachmentInput.addEventListener('drop', function (event) {
-            event.preventDefault();
-            if (event.dataTransfer.files.length !== 1) {
-                filename.textContent = 'Drop one file at a time.';
-                return;
-            }
-            attachmentInput.files = event.dataTransfer.files;
-            attachmentInput.dispatchEvent(new Event('change'));
-        });
-        attachmentInput.addEventListener('change', function () {
-            const file = attachmentInput.files[0];
-            filename.textContent = file ? file.name + ' (' + Math.ceil(file.size / 1024) + ' KB)' : 'Drop a file on the file input or browse.';
-            remove.hidden = !file;
-            if (previewUrl) {
-                URL.revokeObjectURL(previewUrl);
-                previewUrl = undefined;
-            }
-            if (preview && file && ['image/jpeg', 'image/png', 'image/gif'].includes(file.type)) {
-                previewUrl = URL.createObjectURL(file);
-                preview.src = previewUrl;
-                preview.hidden = false;
-            } else if (preview) {
-                preview.removeAttribute('src');
-                preview.hidden = true;
-            }
-        });
-        remove.addEventListener('click', function () {
-            attachmentInput.value = '';
-            attachmentInput.dispatchEvent(new Event('change'));
-            attachmentInput.focus();
-        });
-    }
-
     document.querySelectorAll('[data-reply-template]').forEach(function (select) {
         select.addEventListener('change', function () {
             const editor = document.getElementById(select.getAttribute('aria-controls'));

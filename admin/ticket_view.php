@@ -44,7 +44,7 @@ $commentDraft = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    verify_csrf();
+    verify_ticket_post();
 
     $action = $_POST['action'] ?? '';
     if ($action === 'internal_note') {
@@ -214,7 +214,7 @@ $historyQuery = $pdo->prepare("
     LEFT JOIN users u  ON u.id = h.changed_by
     LEFT JOIN users uo ON h.field_changed = 'assigned_to' AND uo.id = CAST(h.old_value AS UNSIGNED)
     LEFT JOIN users un ON h.field_changed = 'assigned_to' AND un.id = CAST(h.new_value AS UNSIGNED)
-    WHERE h.ticket_id = ?
+    WHERE h.ticket_id = ? AND h.field_changed NOT IN ('attachment', 'attachments', 'attachment_id')
     ORDER BY h.created_at DESC, h.id DESC
 ");
 $historyQuery->execute([$id]);
@@ -231,10 +231,6 @@ $staffQuery = $pdo->prepare("
 ");
 $staffQuery->execute([$currentAssigned ?? 0]);
 $staff = $staffQuery->fetchAll(PDO::FETCH_ASSOC);
-
-$attQuery = $pdo->prepare('SELECT id, file_name, created_at FROM ticket_attachments WHERE ticket_id = ? ORDER BY created_at DESC');
-$attQuery->execute([$id]);
-$attachments = $attQuery->fetchAll(PDO::FETCH_ASSOC);
 
 /** Friendly rendering of a history value (assignee IDs → names). */
 $historyValue = static function (array $item, string $side): string {
@@ -430,22 +426,6 @@ require __DIR__ . '/../includes/header.php';
 
                     <button type="submit" class="btn primary full">Save Changes</button>
                 </form>
-            </div>
-
-            <div class="form-card">
-                <h3>Attachments</h3>
-                <?php if (!$attachments): ?>
-                    <p class="muted">No files attached.</p>
-                <?php else: ?>
-                    <div class="attachment-list">
-                        <?php foreach ($attachments as $att): ?>
-                            <a href="<?= e(app_url('downdload_attachment.php')) ?>?id=<?= (int) $att['id'] ?>" class="attachment-link">
-                                <span><?= e($att['file_name']) ?></span>
-                                <small>Download</small>
-                            </a>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
             </div>
 
         </aside>

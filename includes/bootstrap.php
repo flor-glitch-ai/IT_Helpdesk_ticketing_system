@@ -1,7 +1,6 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/functions.php';
-require_once __DIR__ . '/attachment_storage.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     // Keep sessions separate from other helpdesk copies on the same host.
