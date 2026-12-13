@@ -12,7 +12,6 @@ function helpdesk_feature_schema(): array
             'kb_categories' => ['id', 'name', 'is_active'],
             'kb_revisions' => ['id', 'article_id', 'version', 'title', 'summary', 'content', 'category_id', 'status', 'reviewer_id', 'feedback', 'submitted_at', 'approved_at', 'published_at', 'created_at', 'updated_at', 'views'],
             'kb_review_history' => ['id', 'revision_id', 'actor_id', 'action', 'feedback', 'created_at'],
-            'kb_revision_attachments' => ['id', 'revision_id', 'file_name', 'file_path'],
         ],
         'HELPDESK_TICKET_CONFIGURATION' => [
             'ticket_categories' => ['id', 'name', 'description', 'is_active'],
@@ -60,7 +59,7 @@ function helpdesk_enabled_web_schema(string $scriptName): array
 {
     $features = helpdesk_feature_schema();
     $eligible = ['HELPDESK_REQUIRE_OTP', 'HELPDESK_TEMP_PASSWORDS', 'HELPDESK_LOGIN_RATE_LIMIT'];
-    if (basename($scriptName) === 'knowledge_base.php' || basename($scriptName) === 'download_kb_attachment.php') {
+    if (basename($scriptName) === 'knowledge_base.php') {
         $eligible[] = 'HELPDESK_KB_APPROVAL';
     }
     if (preg_match('~/(?:admin/(?:ticket_configuration|reports)|it_staff/tickets|user/create_ticket)\.php$~', $scriptName)) {

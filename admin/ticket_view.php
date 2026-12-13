@@ -357,6 +357,10 @@ require __DIR__ . '/../includes/header.php';
 
         <!-- SIDE COLUMN -->
         <aside class="side-column">
+            <?php
+            require_once __DIR__ . '/../includes/maintenance.php';
+            require __DIR__ . '/../includes/maintenance_ticket.php';
+            ?>
             <?php require __DIR__ . '/../includes/internal_ticket_notes_panel.php'; ?>
 
             <div class="form-card">

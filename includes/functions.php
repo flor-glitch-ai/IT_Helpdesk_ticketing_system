@@ -209,6 +209,10 @@ function resolve_notification_url(PDO $pdo, array $notification, string $role): 
     if (stripos($text, 'approval') !== false && $role === 'admin') {
         return app_url('admin/approvals.php');
     }
+    if (str_starts_with($notification['title'] ?? '', 'Maintenance ')
+        && preg_match('/^Maintenance #([0-9]+):/', $notification['message'] ?? '', $maintenance)) {
+        return $base . 'maintenance.php?id=' . (int)$maintenance[1];
+    }
     if (stripos($text, 'maintenance') !== false && in_array($role, ['admin', 'it_staff'], true)) {
         return $base . 'maintenance.php';
     }

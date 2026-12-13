@@ -330,6 +330,10 @@ require __DIR__ . '/../includes/header.php';
 
         <!-- SIDE COLUMN -->
         <aside class="side-column">
+            <?php
+            require_once __DIR__ . '/../includes/maintenance.php';
+            require __DIR__ . '/../includes/maintenance_ticket.php';
+            ?>
             <?php if (in_array($ticket['status'], ['Resolved', 'Closed'], true)): ?>
                 <section class="form-card">
                     <h3>Resolution</h3>
