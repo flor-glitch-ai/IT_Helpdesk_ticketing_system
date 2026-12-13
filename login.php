@@ -1,4 +1,3 @@
-
 <?php
 
 require_once __DIR__ . '/includes/bootstrap.php';
@@ -30,6 +29,8 @@ function redirect_user_to_dashboard($user): void
     unset($_SESSION['user']);
 }
 
+header('Cache-Control: no-store');
+
 /* Redirect logged-in users. */
 $loggedInUser = current_user();
 
@@ -37,6 +38,7 @@ if ($loggedInUser) {
     redirect_user_to_dashboard($loggedInUser);
 }
 
+unset($_SESSION['pending_login'], $_SESSION['password_change']);
 $error = '';
 
 /* PROCESS LOGIN */
@@ -86,15 +88,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $error = 'Invalid account role. Contact your administrator.';
 
-            } elseif (login_otp_required()) {
+            } elseif (!empty($user['temporary_hash']) || login_otp_required()) {
                 try {
                     $challenge = bin2hex(random_bytes(32));
-                    $error = issue_login_code(db(), (int) $user['id'], $user['email'], $challenge) ?? '';
+                    $error = issue_login_code(db(), (int) $user['id'], $user['email'], $user['full_name'], $challenge) ?? '';
                     if ($error === '') {
                         session_regenerate_id(true);
+                        unset($_SESSION['csrf_token']);
                         $_SESSION['pending_login'] = [
                             'id' => (int) $user['id'],
                             'challenge' => $challenge,
+                            'email' => $user['email'],
                             'started_at' => time(),
                             'password_version' => temporary_password_version($user),
                         ];

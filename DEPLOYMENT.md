@@ -87,7 +87,7 @@ Set `HELPDESK_LEGACY_ATTACHMENT_DIR=/var/lib/it-helpdesk/legacy-tickets` only af
 
 **Read-only check.** Locate Apache's actual PHP configuration with `ls /etc/php/*/apache2/php.ini` and inspect the relay with `command -v sendmail`. CLI jobs can use `php -r 'echo ini_get("sendmail_path"), PHP_EOL;'` to check their own configuration.
 
-**Modifies WSL and can send real email.** Configure an approved TLS SMTP relay before enabling OTP or scheduled mail. PHP `mail()` uses the configured sendmail-compatible binary, such as a local Postfix relay or `msmtp`. If using `msmtp`, configure the relay host, port, TLS mode, authentication, authorized sender, and protected secret file through `sudoedit /etc/msmtprc`. Use a provider-supported credential and keep it outside the checkout. Ensure the Apache service user can read the relay configuration and obtain its secret through the provider's supported credential mechanism. The application's settings do not contain SMTP passwords.
+**Modifies WSL and can send real email.** For login OTP follow [OTP setup](OTP_SETUP.md). The relay instructions below apply only to scheduled mail. PHP `mail()` uses the configured sendmail-compatible binary, such as a local Postfix relay or `msmtp`. If using `msmtp`, configure the relay host, port, TLS mode, authentication, authorized sender, and protected secret file through `sudoedit /etc/msmtprc`. Use a provider-supported credential and keep it outside the checkout. Ensure the Apache service user can read the relay configuration and obtain its secret through the provider's supported credential mechanism. The application's settings do not contain SMTP passwords.
 
 For a dedicated `msmtp` relay configured with authenticated STARTTLS on port 587, use the following setup. If the provider requires port 465, use its documented implicit TLS settings instead. Preserve any relay configuration already used by another application.
 
@@ -151,7 +151,7 @@ sudo a2enconf it-helpdesk-features
 sudo apache2ctl configtest && sudo systemctl reload apache2
 ```
 
-After an approved synthetic mailbox receives a relay test message, enable OTP in that test environment and check delivery, expiry, resend, and single-use behavior before enabling OTP on the operational mount. Use HTTPS for non-local deployments. After migrations 009 and 010, schedule `php bin/check_sla.php` and optionally `php bin/send_notification_email.php` with their environment variables under the service account. The mail job requires `HELPDESK_EMAIL_NOTIFICATIONS=1`, `HELPDESK_MAIL_FROM`, and `HELPDESK_PUBLIC_URL` set to the reachable application base URL. Pass `-d 'sendmail_path=/usr/bin/msmtp -t'` to the CLI job if its php.ini uses a different relay. Start scheduled jobs only after approval.
+Test PHPMailer delivery separately using [OTP setup](OTP_SETUP.md) before rollout. Use HTTPS for non-local deployments. After migrations 009 and 010, schedule `php bin/check_sla.php` and optionally `php bin/send_notification_email.php` with their environment variables under the service account. The mail job requires `HELPDESK_EMAIL_NOTIFICATIONS=1`, `HELPDESK_MAIL_FROM`, and `HELPDESK_PUBLIC_URL` set to the reachable application base URL. Pass `-d 'sendmail_path=/usr/bin/msmtp -t'` to the CLI job if its php.ini uses a different relay. Start scheduled jobs only after approval.
 
 ## C. VirtualBox Ubuntu VM
 

@@ -1,0 +1,37 @@
+.otp { color: #d7e8fb; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.otp small { color: #a9d8ff; letter-spacing: .12em; font-weight: bold; }
+.otp h1 { font-size: clamp(23px, 5vw, 29px); margin: .4em 0; }
+.otp .problem { padding: 10px; background: #5b263a; color: #ffe5ec; border-radius: 8px; }
+.otp #code {
+    display: block;
+    margin-top: 7px;
+    width: 100%;
+    padding: 14px 0 14px .35em;
+    font: bold clamp(20px, 6vw, 30px) monospace;
+    letter-spacing: .35em;
+    text-align: center;
+    color: white;
+    background: #0b1d3399;
+    border: 1px solid #7595b9;
+    border-radius: 12px;
+}
+.otp #code::placeholder { color: #829bb4; }
+.otp :focus-visible { outline: 3px solid #9fdaff; outline-offset: 3px; }
+.otp #expiry { font-variant-numeric: tabular-nums; font-size: 14px; }
+.otp #resend, .otp a {
+    display: block;
+    width: 100%;
+    padding: 12px 0;
+    text-align: center;
+    color: #c3e5ff;
+    background: transparent;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+.otp button:disabled { opacity: .72; cursor: default !important; }
+.otp form[aria-busy=true] { pointer-events: none; }
+.otp a { border-top: 1px solid #ffffff30; font-size: 14px; }
+@media (max-width: 520px) {
+    .auth-form-wrap.otp { padding: 23px 18px; }
+}

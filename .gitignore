@@ -45,3 +45,4 @@ Thumbs.db
 *.tgz
 *.7z
 *.sha256
+/vendor/

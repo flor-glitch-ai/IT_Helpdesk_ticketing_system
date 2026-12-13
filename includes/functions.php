@@ -87,7 +87,7 @@ function verify_csrf(): void
 {
     $token = $_POST['csrf_token'] ?? '';
     if (!is_string($token) || !hash_equals(csrf_token(), $token)) {
-        http_response_code(419);
+        http_response_code(403);
         exit('Invalid form token. Go back, refresh the page, and try again.');
     }
 }

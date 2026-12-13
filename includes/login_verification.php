@@ -6,16 +6,20 @@ function login_otp_required(): bool
     return getenv('HELPDESK_REQUIRE_OTP') === '1';
 }
 
-function issue_login_code(PDO $pdo, int $userId, string $email, string $challenge): ?string
+function login_code_hash(int $userId, string $challenge, string $code): string
 {
-    $from = getenv('HELPDESK_MAIL_FROM');
-    if (!$from || !filter_var($from, FILTER_VALIDATE_EMAIL) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        return 'Verification email is unavailable. Contact your administrator.';
+    $key = (string) getenv('HELPDESK_OTP_KEY');
+    if (strlen($key) < 32) {
+        throw new RuntimeException('Missing verification key.');
     }
+    return hash_hmac('sha256', "$userId:$challenge:$code", $key);
+}
 
-    $code = (string) random_int(100000, 999999);
-    $hash = password_hash($challenge . $code, PASSWORD_DEFAULT);
-    $now = time();
+function issue_login_code(PDO $pdo, int $userId, string $email, string $name, string $challenge): ?string
+{
+    require_once __DIR__ . '/otp_mailer.php';
+    $code = sprintf('%06d', random_int(0, 999999));
+    $hash = login_code_hash($userId, $challenge, $code);
 
     $pdo->beginTransaction();
     try {
@@ -30,6 +34,7 @@ function issue_login_code(PDO $pdo, int $userId, string $email, string $challeng
         $stmt = $pdo->prepare('SELECT issued_at, window_start, issue_count FROM login_verification WHERE user_id = ?');
         $stmt->execute([$userId]);
         $previous = $stmt->fetch(PDO::FETCH_ASSOC);
+        $now = time();
         $window = $previous && $now - (int) $previous['window_start'] < 900 ? (int) $previous['window_start'] : $now;
         $count = $previous && $window === (int) $previous['window_start'] ? (int) $previous['issue_count'] : 0;
         if ($previous && ($now - (int) $previous['issued_at'] < 60 || $count >= 4)) {
@@ -39,7 +44,7 @@ function issue_login_code(PDO $pdo, int $userId, string $email, string $challeng
 
         $pdo->prepare('REPLACE INTO login_verification
             (user_id, challenge, code_hash, expires_at, attempts_left, issued_at, window_start, issue_count)
-            VALUES (?, ?, ?, ?, 5, ?, ?, ?)')
+            VALUES (?, ?, ?, ?, 0, ?, ?, ?)')
             ->execute([$userId, hash('sha256', $challenge), $hash, $now + 300, $now, $window, $count + 1]);
         $pdo->commit();
     } catch (Throwable $e) {
@@ -49,13 +54,14 @@ function issue_login_code(PDO $pdo, int $userId, string $email, string $challeng
         throw $e;
     }
 
-    if (!@mail($email, 'IT Helpdesk sign-in code', "Your IT Helpdesk sign-in code is $code. It expires in five minutes.",
-        ['From' => $from])) {
-        $pdo->prepare('UPDATE login_verification SET attempts_left = 0 WHERE user_id = ? AND challenge = ?')
-            ->execute([$userId, hash('sha256', $challenge)]);
-        return 'Verification email could not be sent. Contact your administrator.';
+    // Only activate this specific challenge after SMTP accepts the message.
+    if (!send_login_email($email, $name, $code)) {
+        return 'Email delivery failed. Wait a minute and try again or contact support.';
     }
-    return null;
+    $activate = $pdo->prepare('UPDATE login_verification SET attempts_left = 5
+        WHERE user_id = ? AND challenge = ? AND expires_at > ?');
+    $activate->execute([$userId, hash('sha256', $challenge), time()]);
+    return $activate->rowCount() === 1 ? null : 'Request a new code to continue.';
 }
 
 function confirm_login_code(PDO $pdo, int $userId, string $challenge, string $code): bool
@@ -72,7 +78,12 @@ function confirm_login_code(PDO $pdo, int $userId, string $challenge, string $co
             return false;
         }
 
-        $valid = preg_match('/\A[0-9]{6}\z/', $code) && password_verify($challenge . $code, $row['code_hash']);
+        // Reissuing a challenge must not reset the account's guess budget.
+        if (!consume_login_limits($pdo, [hash('sha256', 'otp-verify:' . $userId) => 10], 900)) {
+            $pdo->commit();
+            throw new OverflowException('Verification limit reached.');
+        }
+        $valid = preg_match('/\A[0-9]{6}\z/', $code) && hash_equals($row['code_hash'], login_code_hash($userId, $challenge, $code));
         $remaining = $valid ? 0 : (int) $row['attempts_left'] - 1;
         $pdo->prepare('UPDATE login_verification SET attempts_left = ? WHERE user_id = ?')->execute([$remaining, $userId]);
         $pdo->commit();
@@ -87,7 +98,7 @@ function confirm_login_code(PDO $pdo, int $userId, string $challenge, string $co
 
 function complete_login(array $account, bool $otpVerified = false): void
 {
-    if (login_otp_required() && !$otpVerified) {
+    if ((login_otp_required() || !empty($account['temporary_hash'])) && !$otpVerified) {
         unset($_SESSION['password_change'], $_SESSION['pending_login']);
         redirect(app_url('login.php'));
     }
@@ -99,6 +110,7 @@ function complete_login(array $account, bool $otpVerified = false): void
             'id' => (int) $account['id'],
             'expires' => time() + 600,
             'version' => temporary_password_version($account),
+            'email' => $account['email'],
             'otp_verified' => $otpVerified,
         ];
         redirect(app_url('change_temporary_password.php'));
@@ -129,22 +141,9 @@ function login_attempt_allowed(PDO $pdo, string $email): bool
         hash('sha256', "account-ip\0" . strtolower(substr($email, 0, 254)) . "\0" . $ip) => 12,
     ];
     $now = time();
-    $allowed = true;
     $pdo->beginTransaction();
     try {
-        $record = $pdo->prepare('INSERT INTO login_rate_limits (bucket, window_started, attempt_count) VALUES (?, ?, 1)
-            ON DUPLICATE KEY UPDATE attempt_count = IF(window_started <= ?, 1, LEAST(attempt_count + 1, 1000)),
-                window_started = IF(window_started <= ?, VALUES(window_started), window_started)');
-        $read = $pdo->prepare('SELECT attempt_count FROM login_rate_limits WHERE bucket = ?');
-        foreach ($limits as $bucket => $limit) {
-            $record->execute([$bucket, $now, $now - 300, $now - 300]);
-            $read->execute([$bucket]);
-            $allowed = $allowed && (int) $read->fetchColumn() <= $limit;
-            $read->closeCursor();
-            if (!$allowed) {
-                break;
-            }
-        }
+        $allowed = consume_login_limits($pdo, $limits, 300);
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -155,6 +154,26 @@ function login_attempt_allowed(PDO $pdo, string $email): bool
     if (random_int(1, 100) === 1) {
         $cleanup = $pdo->prepare('DELETE FROM login_rate_limits WHERE window_started < ? LIMIT 1000');
         $cleanup->execute([$now - 86400]);
+    }
+    return $allowed;
+}
+
+function consume_login_limits(PDO $pdo, array $limits, int $seconds): bool
+{
+    $now = time();
+    $allowed = true;
+    $record = $pdo->prepare('INSERT INTO login_rate_limits (bucket, window_started, attempt_count) VALUES (?, ?, 1)
+        ON DUPLICATE KEY UPDATE attempt_count = IF(window_started <= ?, 1, LEAST(attempt_count + 1, 1000)),
+            window_started = IF(window_started <= ?, VALUES(window_started), window_started)');
+    $read = $pdo->prepare('SELECT attempt_count FROM login_rate_limits WHERE bucket = ?');
+    foreach ($limits as $bucket => $limit) {
+        $record->execute([$bucket, $now, $now - $seconds, $now - $seconds]);
+        $read->execute([$bucket]);
+        $allowed = $allowed && (int) $read->fetchColumn() <= $limit;
+        $read->closeCursor();
+        if (!$allowed) {
+            break;
+        }
     }
     return $allowed;
 }

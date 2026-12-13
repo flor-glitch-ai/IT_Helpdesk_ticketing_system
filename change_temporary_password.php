@@ -7,7 +7,7 @@ require_once __DIR__ . '/includes/temporary_passwords.php';
 header('Cache-Control: no-store');
 $pending = $_SESSION['password_change'] ?? null;
 if (!temporary_passwords_enabled() || !$pending || $pending['expires'] <= time()
-    || (login_otp_required() && empty($pending['otp_verified']))) {
+    || empty($pending['otp_verified'])) {
     unset($_SESSION['password_change']);
     redirect(app_url('login.php'));
 }
@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 WHERE u.id = ? AND u.is_active = 1 AND t.expires_at > UNIX_TIMESTAMP() FOR UPDATE");
             $stmt->execute([$pending['id']]);
             $account = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!$account || !hash_equals($pending['version'], temporary_password_version($account))
+            if (!$account || ($pending['email'] ?? null) !== $account['email'] || !hash_equals($pending['version'], temporary_password_version($account))
                 || !in_array(normalized_role($account), ['user', 'it_staff', 'admin'], true)) {
                 $pdo->rollBack();
                 unset($_SESSION['password_change']);

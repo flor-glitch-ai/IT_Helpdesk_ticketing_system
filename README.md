@@ -15,10 +15,10 @@ Use the execution order and backup procedure in [DATABASE_MIGRATIONS.md](DATABAS
 
 | Variable | Value and requirement |
 | --- | --- |
-| `HELPDESK_REQUIRE_OTP` | `1` after migration 002 and verified PHP mail delivery. Successful password verification then requires email OTP. |
-| `HELPDESK_MAIL_FROM` | A valid sender address authorized by the configured PHP `mail()` transport. Configure SMTP through the host mail relay. |
+| `HELPDESK_REQUIRE_OTP` | `0` for first-time and reset verification only. Setting this to `1` also requires OTP for permanent passwords. See [OTP setup](OTP_SETUP.md). |
+| `HELPDESK_MAIL_FROM` | Notification jobs only. A valid sender address authorized by the configured PHP `mail()` transport. Configure SMTP through the host mail relay. |
 | `HELPDESK_KB_APPROVAL` | `1` after migrations 003 and 008. Imported legacy articles enter the Admin review queue. |
-| `HELPDESK_TEMP_PASSWORDS` | `1` after migration 004. Administrators see new temporary passwords on a one-time response and deliver them through an approved private channel. |
+| `HELPDESK_TEMP_PASSWORDS` | `1` after migrations 002, 004 and 007 and verified Gmail SMTP configuration. Temporary passwords always require OTP. Administrators see new temporary passwords on a one-time response and deliver them through an approved private channel. |
 | `HELPDESK_TICKET_CONFIGURATION` | `1` after migration 005. Open **Admin → Settings** to configure categories and SLA targets. |
 | `HELPDESK_LOGIN_RATE_LIMIT` | `1` after migration 007. Enables account-and-IP and IP-only login throttling. |
 | `HELPDESK_ATTACHMENT_DIR` | Absolute private directory writable by the Apache/PHP user. Defaults to `/var/lib/it-helpdesk/attachments`. |
