@@ -2,12 +2,12 @@
 
 ## Final submission
 
-The system uses Gmail OTP for temporary-password setup and administrative resets, role-based text ticket workflows and revision-based Knowledge Base approval. Ticket and article uploads and downloads have been retired. Historical records and files are retained. See [test results](TEST_REPORT.md) and [permissions](ROLE_PERMISSIONS.md).
+The system uses emailed temporary passwords for temporary-password setup and administrative resets, role-based text ticket workflows and revision-based Knowledge Base approval. Ticket and article uploads and downloads have been retired. Historical records and files are retained. See [test results](TEST_REPORT.md) and [permissions](ROLE_PERMISSIONS.md).
 
 ## Historical implementation notes
 
 - Account-session revalidation, session expiry, password and role change invalidation, scoped secure cookies, POST sign-out and protected diagnostics.
-- Optional OTP, credential-attempt throttling, and administrative temporary credentials with forced replacement before dashboard access.
+- Credential-attempt throttling, and administrative temporary credentials with forced replacement before dashboard access.
 - Private, MIME-validated attachment storage and authorized downloads. Added ticket upload selection, drop and removal.
 - Employee and staff ticket pagination and filters, controlled status transitions, assignment handling, public resolutions, reopening and staff-only notes.
 - Category administration, per-priority SLA snapshots, SLA and privacy-preserving notification email jobs, and reporting based on recorded response and resolution events.
@@ -24,8 +24,8 @@ The system uses Gmail OTP for temporary-password setup and administrative resets
 
 ## New files
 
-- Routes and the scheduled job include `verify_login.php`, `change_temporary_password.php`, `download_kb_attachment.php`, `admin/ticket_configuration.php`, `it_staff/canned_responses.php`, `bin/check_sla.php` and `bin/send_notification_email.php`.
-- Shared services and templates include `includes/attachment_storage.php`, `includes/canned_responses.php`, `includes/internal_ticket_notes.php`, `includes/internal_ticket_notes_panel.php`, `includes/knowledge_attachments_list.php`, `includes/knowledge_workflow.php`, `includes/knowledge_workflow_page.php`, `includes/login_verification.php`, `includes/temporary_password_receipt.php`, `includes/temporary_passwords.php`, `includes/ticket_configuration.php`, `includes/ticket_pagination.php`.
+- Routes and the scheduled job include `change_temporary_password.php`, `download_kb_attachment.php`, `admin/ticket_configuration.php`, `it_staff/canned_responses.php`, `bin/check_sla.php` and `bin/send_notification_email.php`.
+- Shared services and templates include `includes/attachment_storage.php`, `includes/canned_responses.php`, `includes/internal_ticket_notes.php`, `includes/internal_ticket_notes_panel.php`, `includes/knowledge_attachments_list.php`, `includes/knowledge_workflow.php`, `includes/knowledge_workflow_page.php`, `includes/login_verification.php`, `includes/account_mailer.php`, `includes/temporary_passwords.php`, `includes/ticket_configuration.php`, `includes/ticket_pagination.php`.
 - Ten versioned SQL files under `migrations/` and the five requested Markdown reports.
 
 ## Deployment and remaining work

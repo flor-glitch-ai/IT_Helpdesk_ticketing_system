@@ -20,7 +20,10 @@ function updateFeedback() {
     const value = password.value;
     const bytes = encoder.encode(value).length;
     const tooLong = bytes > 72;
-    password.setCustomValidity(tooLong ? 'Use no more than 72 bytes.' : '');
+    const length = Array.from(value).length;
+    const tooShort = length < password.minLength;
+    password.setCustomValidity(tooLong ? 'Use no more than 72 bytes.' :
+        value && tooShort ? 'Use at least ' + password.minLength + ' characters.' : '');
 
     // Strength is guidance only. The server enforces the password policy.
     const unique = new Set(value).size;
@@ -30,7 +33,7 @@ function updateFeedback() {
         level = 1;
         text = 'Over 72 bytes';
     } else if (value) {
-        level = value.length < 12 || unique < 6 ? 1 : value.length >= 16 && unique >= 10 ? 3 : 2;
+        level = tooShort || unique < 6 ? 1 : length >= 16 && unique >= 10 ? 3 : 2;
         text = ['','Weak','Fair','Strong'][level];
     }
     meter.dataset.level = level;

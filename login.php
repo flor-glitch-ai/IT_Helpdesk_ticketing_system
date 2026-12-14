@@ -88,26 +88,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $error = 'Invalid account role. Contact your administrator.';
 
-            } elseif (!empty($user['temporary_hash']) || login_otp_required()) {
-                try {
-                    $challenge = bin2hex(random_bytes(32));
-                    $error = issue_login_code(db(), (int) $user['id'], $user['email'], $user['full_name'], $challenge) ?? '';
-                    if ($error === '') {
-                        session_regenerate_id(true);
-                        unset($_SESSION['csrf_token']);
-                        $_SESSION['pending_login'] = [
-                            'id' => (int) $user['id'],
-                            'challenge' => $challenge,
-                            'email' => $user['email'],
-                            'started_at' => time(),
-                            'password_version' => temporary_password_version($user),
-                        ];
-                        redirect(app_url('verify_login.php'));
-                    }
-                } catch (Throwable $exception) {
-                    error_log('Login verification is unavailable.');
-                    $error = 'Verification is unavailable. Contact your administrator.';
-                }
             } else {
                 complete_login($user);
             }
@@ -334,7 +314,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <dialog id="forgot-modal" style="max-width:420px; width:90vw; background:#11273e; color:#fff; border:1px solid #1e3a5f; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.4); padding:1.5rem;">
                     <button type="button" onclick="this.closest('dialog').close()" style="position:absolute; top:.5rem; right:.75rem; background:none; border:none; color:#fff; font-size:1.2rem; cursor:pointer;">&times;</button>
                     <h3 style="margin:0 0 .5rem; display:flex; align-items:center; gap:.5rem;"> Password Recovery</h3>
-                    <p style="color:#cbd5e1; margin:.5rem 0 1rem;">Contact your administrator to request a temporary password. After verification via email OTP, you must replace the temporary password on first login.</p>
+                    <p style="color:#cbd5e1; margin:.5rem 0 1rem;">Contact your administrator to request a temporary password. Sign in with the temporary password emailed to your registered address, then set a new password within 10 minutes.</p>
                     <button type="button" onclick="this.closest('dialog').close()" style="background:#2563eb; color:#fff; border:none; padding:.5rem 1rem; border-radius:6px; cursor:pointer;">Understood</button>
                 </dialog>
                 <button

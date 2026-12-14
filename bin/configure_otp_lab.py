@@ -3,7 +3,6 @@ import getpass
 import os
 from pathlib import Path
 import re
-import secrets
 import subprocess
 import sys
 
@@ -47,7 +46,6 @@ elif sys.argv[1:] == ["mail"]:
     with target.open("x") as out:
         out.write(f'SetEnv HELPDESK_SMTP_USER "{sender}"\n')
         out.write(f'SetEnv HELPDESK_SMTP_PASSWORD "{password}"\n')
-        out.write(f'SetEnv HELPDESK_OTP_KEY "{secrets.token_hex(32)}"\n')
         out.write(f'SetEnv HELPDESK_LAB_RECIPIENT "{recipient}"\n')
 else:
     sys.exit("Choose db or mail.")

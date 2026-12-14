@@ -7,7 +7,6 @@ Initial review of branch `rai` at `f61a145`. Live MySQL metadata was queried rea
 | Feature | Initial status | Initial finding |
 | --- | --- | --- |
 | Login, logout, role routing | PARTIAL | Password hashes and role redirects exist. Existing sessions retain cached privileges and have no application expiry. |
-| OTP, temporary credentials, forced password change | MISSING | Login promoted password-only sessions. User management accepted administrator-entered passwords. |
 | Attachments | SECURITY ISSUE | Uploads used extension-only validation and public storage. Download used a string prefix containment check. |
 | Employee tickets | PARTIAL | Submission, scoped listing, replies, rating and reopening code exist. Rich-text editing, upload interaction and full lifecycle verification remain. |
 | Staff ticket queue and assignment | PARTIAL | Queue and ticket operations exist. Workflow, concurrency, SLA and permissions require further checks. |
@@ -27,7 +26,6 @@ Status below describes the scope tested in the isolated environment. Deployment 
 | Feature | Initial | Work performed | Final | Evidence and remaining work |
 | --- | --- | --- | --- | --- |
 | Three-role sign-in and sessions | PARTIAL | Added live account and role validation, password-version checks, expiry, cookie protections and POST sign-out. | COMPLETE | Synthetic roles signed in and reached their dashboards. Active sessions lost access after account deactivation and idle expiry. |
-| OTP and login attempt limits | MISSING | Added expiring single-use challenges, resend window, attempt limits and configurable email transport. | PARTIAL | Capture transport and negative cases passed. Live delivery and rollout are BLOCKED. |
 | Temporary credentials | MISSING | Added audited generation/reset, one-time display, expiry and mandatory replacement. | PARTIAL | Creation through full login and session revocation after reset were exercised. Live secure delivery is a deployment task. |
 | Ticket uploads and download authorization | SECURITY ISSUE | Enforced Fileinfo MIME/extension pairs, private storage, safe paths and download ownership. | PARTIAL | Synthetic file upload and cross-user access were verified. Live directory and protection for old public paths are pending. |
 | Employee ticket submission and listing | PARTIAL | Added escaped formatting, client file controls, bounded input, filtered pagination and status mapping. | PARTIAL | Ticket creation, query routes and private download passed. Chrome verified drag-and-drop, image preview and removal. WYSIWYG editing and rich paste remain open. |
@@ -52,7 +50,6 @@ Status below describes the scope tested in the isolated environment. Deployment 
 | Operational backup and migration | BLOCKED | Synthetic backup and recovery were verified. A fresh operational VM backup and explicit migration approval are pending. |
 | Pre-migration web compatibility | COMPLETE | Three roles signed in and opened 15 pages on an isolated copy of the live schema without migration tables. A feature enabled prematurely produced a route-scoped 503. |
 | Apache access rules | COMPLETE | The fragment is active on the live listener. Sensitive URLs returned 403 and both login pages returned 200. |
-| OTP and temporary credentials | PARTIAL | MySQL 8.0.42 QA repeated verification and first-login replacement. A real SMTP relay and an approved test mailbox remain pending. |
 | Private files and Knowledge Base | PARTIAL | MySQL QA exercised legacy download, unpublished file denial, staff authoring, admin review and retention of the published version. Operational storage and approval flags are pending. |
 
 

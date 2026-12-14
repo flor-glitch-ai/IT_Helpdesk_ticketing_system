@@ -6,8 +6,7 @@ require_once __DIR__ . '/includes/temporary_passwords.php';
 
 header('Cache-Control: no-store');
 $pending = $_SESSION['password_change'] ?? null;
-if (!temporary_passwords_enabled() || !$pending || $pending['expires'] <= time()
-    || empty($pending['otp_verified'])) {
+if (!temporary_passwords_enabled() || !$pending || $pending['expires'] <= time()) {
     unset($_SESSION['password_change']);
     redirect(app_url('login.php'));
 }
@@ -16,8 +15,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $new = $_POST['password'] ?? null;
     $confirm = $_POST['confirm'] ?? null;
-    if (!is_string($new) || strlen($new) < 12 || strlen($new) > 72 || str_contains($new, "\0") || $new !== $confirm) {
-        $error = 'Enter a matching password between 12 and 72 bytes.';
+    if (!is_string($new) || strlen($new) > 72 || !preg_match('/\A.{8,}\z/us', $new) || str_contains($new, "\0") || $new !== $confirm) {
+        $error = 'Enter matching passwords with at least 8 characters and no more than 72 bytes.';
     } else {
         $pdo = db();
         $pdo->beginTransaction();
@@ -44,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->commit();
                 unset($account['temporary_hash']);
                 log_audit($pdo, (int) $account['id'], 'Temporary password changed');
-                complete_login($account, !empty($pending['otp_verified']));
+                complete_login($account);
             }
         } catch (Throwable $exception) {
             if ($pdo->inTransaction()) {
@@ -87,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>
                     </svg>
                     <input type="password" id="<?= $field ?>" name="<?= $field ?>" autocomplete="new-password"
-                           minlength="12" maxlength="72" required
+                           minlength="8" maxlength="72" required
                            aria-describedby="<?= $field === 'password' ? 'rules strength' : 'match' ?>">
                     <button type="button" class="password-toggle" aria-controls="<?= $field ?>"
                             aria-label="Show <?= strtolower($label) ?>" hidden>
@@ -102,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <span class="track" aria-hidden="true"></span>
                         <span id="strength" role="status">Strength</span>
                     </div>
-                    <p id="rules">Use at least 12 characters and no more than 72 bytes. Some characters use multiple bytes. Choose a password different from your temporary one.</p>
+                    <p id="rules">Use at least 8 characters and no more than 72 bytes. Some characters use multiple bytes. Choose a password different from your temporary one.</p>
                 <?php else: ?>
                     <span id="match" role="status"></span>
                 <?php endif; ?>

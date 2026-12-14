@@ -1,11 +1,11 @@
 # Install outside the web root. Replace the directory and placeholders before enabling.
 <Directory "/absolute/path/to/isolated/helpdesk">
     SetEnv HELPDESK_TEMP_PASSWORDS 1
-    SetEnv HELPDESK_REQUIRE_OTP 0
     SetEnv HELPDESK_LOGIN_RATE_LIMIT 1
     SetEnv HELPDESK_SMTP_USER "REPLACE_WITH_GMAIL_ADDRESS"
     SetEnv HELPDESK_SMTP_PASSWORD "REPLACE_WITH_APP_PASSWORD"
-    SetEnv HELPDESK_OTP_KEY "REPLACE_WITH_RANDOM_HEX_KEY"
     php_flag display_errors Off
     php_flag zend.exception_ignore_args On
+    SetEnv HELPDESK_PUBLIC_URL https://helpdesk.example.org
+    SetEnv HELPDESK_ADMIN_EMAIL support@example.org
 </Directory>

@@ -32,7 +32,7 @@ done
 count=$("${db[@]}" -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
     AND table_name IN ('login_verification','user_temporary_passwords','login_rate_limits')")
 [[ "$count" == 3 ]]
-echo "All three OTP tables present in $schema."
+echo "All three historical authentication tables present in $schema."
 "${db[@]}" -e "SELECT table_name, engine FROM information_schema.tables
     WHERE table_schema=DATABASE() AND table_name IN ('login_verification','user_temporary_passwords','login_rate_limits');
     SELECT table_name, index_name, column_name FROM information_schema.statistics

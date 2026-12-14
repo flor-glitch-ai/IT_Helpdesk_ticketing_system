@@ -2,13 +2,13 @@
 
 ## Current demonstration deployment
 
-The WSL Apache mount uses VirtualBox MySQL. Migrations 002, 003, 004, 007 and 008 are already applied. Do not rerun them for the demonstration. Keep temporary passwords, login throttling and Knowledge Base approval enabled. Leave global OTP off so permanent-password accounts sign in normally. The repository schema check expects the historical table from 008 even though file access is retired. The examples below cover provisioning and optional features.
+The WSL Apache mount uses VirtualBox MySQL. Migrations 002, 003, 004, 007 and 008 are already applied. Do not rerun them for the demonstration. Keep temporary passwords, login throttling and Knowledge Base approval enabled. The repository schema check expects the historical table from 008 even though file access is retired. The examples below cover provisioning and optional features.
 
 ## Password setup UI
 
-Deploy `change_temporary_password.php`, `assets/css/password-setup.css` and `assets/js/password-setup.js` together. The page also loads the existing `assets/css/login.css` and `assets/images/login-support.jpg`. This UI update requires no migration, SMTP change or Apache configuration change. See [OTP setup](OTP_SETUP.md) for first-time installation.
+Deploy `change_temporary_password.php`, `assets/css/password-setup.css` and `assets/js/password-setup.js` together. The page also loads the existing `assets/css/login.css` and `assets/images/login-support.jpg`. Configure the public sign-in URL and administrator email before enabling account emails. See [account email setup](ACCOUNT_EMAIL.md) for first-time installation.
 
-Opening the password setup URL without a verified pending session should redirect to login. During the next authorized onboarding, check the centered card, both visibility controls, strength and matching feedback, and the dashboard redirect after replacement. Strength is advisory. The server enforces the password rules.
+Opening the password setup URL without a valid temporary-password session should redirect to login. During the next authorized onboarding, check the centered card, both visibility controls, strength and matching feedback, and the dashboard redirect after replacement. Strength is advisory. The server enforces the password rules.
 
 The existing application uses Apache and PHP in WSL and connects to the `it_helpdesk` schema in the VirtualBox Ubuntu VM. Leave the existing Apache symlink, the old `/it-helpdesk/` mount, and `config/database.php` in place. The checked server version is MySQL `8.0.42-0ubuntu0.20.04.1`. The application probes used existing credentials internally and returned only metadata and aggregate counts.
 
@@ -82,7 +82,7 @@ Preserve existing files and metadata in backups. Keep legacy upload paths blocke
 
 **Read-only check.** Locate Apache's actual PHP configuration with `ls /etc/php/*/apache2/php.ini` and inspect the relay with `command -v sendmail`. CLI jobs can use `php -r 'echo ini_get("sendmail_path"), PHP_EOL;'` to check their own configuration.
 
-**Modifies WSL and can send real email.** For login OTP follow [OTP setup](OTP_SETUP.md). The relay instructions below apply only to scheduled mail. PHP `mail()` uses the configured sendmail-compatible binary, such as a local Postfix relay or `msmtp`. If using `msmtp`, configure the relay host, port, TLS mode, authentication, authorized sender, and protected secret file through `sudoedit /etc/msmtprc`. Use a provider-supported credential and keep it outside the checkout. Ensure the Apache service user can read the relay configuration and obtain its secret through the provider's supported credential mechanism. The application's settings do not contain SMTP passwords.
+**Modifies WSL and can send real email.** For account emails follow [account email setup](ACCOUNT_EMAIL.md). The relay instructions below apply only to scheduled mail. PHP `mail()` uses the configured sendmail-compatible binary, such as a local Postfix relay or `msmtp`. If using `msmtp`, configure the relay host, port, TLS mode, authentication, authorized sender, and protected secret file through `sudoedit /etc/msmtprc`. Use a provider-supported credential and keep it outside the checkout. Ensure the Apache service user can read the relay configuration and obtain its secret through the provider's supported credential mechanism. The application's settings do not contain SMTP passwords.
 
 For a dedicated `msmtp` relay configured with authenticated STARTTLS on port 587, use the following setup. If the provider requires port 465, use its documented implicit TLS settings instead. Preserve any relay configuration already used by another application.
 
@@ -130,7 +130,6 @@ After the VM steps, create a separate Apache fragment using `sudoedit /etc/apach
     php_admin_value post_max_size 8M
     php_admin_value sendmail_path "/usr/bin/msmtp -t"
     SetEnv HELPDESK_MAIL_FROM helpdesk@example.org
-    SetEnv HELPDESK_REQUIRE_OTP 0
     SetEnv HELPDESK_TEMP_PASSWORDS 0
     SetEnv HELPDESK_LOGIN_RATE_LIMIT 0
     SetEnv HELPDESK_KB_APPROVAL 0
@@ -144,7 +143,7 @@ sudo a2enconf it-helpdesk-features
 sudo apache2ctl configtest && sudo systemctl reload apache2
 ```
 
-Test PHPMailer delivery separately using [OTP setup](OTP_SETUP.md) before rollout. Use HTTPS for non-local deployments. After migrations 009 and 010, schedule `php bin/check_sla.php` and optionally `php bin/send_notification_email.php` with their environment variables under the service account. The mail job requires `HELPDESK_EMAIL_NOTIFICATIONS=1`, `HELPDESK_MAIL_FROM`, and `HELPDESK_PUBLIC_URL` set to the reachable application base URL. Pass `-d 'sendmail_path=/usr/bin/msmtp -t'` to the CLI job if its php.ini uses a different relay. Start scheduled jobs only after approval.
+Test PHPMailer delivery separately using [account email setup](ACCOUNT_EMAIL.md) before rollout. Use HTTPS for non-local deployments. After migrations 009 and 010, schedule `php bin/check_sla.php` and optionally `php bin/send_notification_email.php` with their environment variables under the service account. The mail job requires `HELPDESK_EMAIL_NOTIFICATIONS=1`, `HELPDESK_MAIL_FROM`, and `HELPDESK_PUBLIC_URL` set to the reachable application base URL. Pass `-d 'sendmail_path=/usr/bin/msmtp -t'` to the CLI job if its php.ini uses a different relay. Start scheduled jobs only after approval.
 
 ## C. VirtualBox Ubuntu VM
 
@@ -248,7 +247,7 @@ A safe rollback starts by pausing writes, email and SLA jobs and disabling rollo
 ## D. Browser verification after approved rollout
 
 - Open [the new sign-in page](http://localhost/IT_Helpdesk_ticketing_system/login.php) and [the old sign-in page](http://localhost/it-helpdesk/login.php). Verify their styles load.
-- Use dedicated test accounts for each role. Check OTP, wrong and expired codes, resend cooldown, first login with a temporary password, and protected routes before completion.
+- Use dedicated test accounts for each role. Check email delivery, expired temporary passwords, first login with a temporary password, and protected routes before completion.
 - Submit a text ticket, verify file submissions return 415, and check that direct access to legacy files is blocked.
 - Author an article as IT Staff and submit it. Use Admin to approve and publish. Check only published articles appear to Employees. Submit a replacement and check the first published version remains visible until the replacement is published.
 - Check role-specific dashboards, notification scope, styling and any changes to the old application. Use the read-only Apache HTTP checks above for sensitive paths.

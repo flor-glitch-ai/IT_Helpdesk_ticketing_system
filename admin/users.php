@@ -13,6 +13,18 @@ $error       = '';
 
 /* ---------- Helpers ---------- */
 
+function email_account_password(int $id, string $email, string $name, string $role, #[SensitiveParameter] string $temporary, bool $reset): void
+{
+    require_once __DIR__ . '/../includes/account_mailer.php';
+    $result = $reset ? 'Password reset. The previous password is invalid.' : 'Account created.';
+    if (!send_temporary_password_email($email, $name, $role, $temporary, $reset)) {
+        flash('error', "$result Email delivery could not be confirmed. Check the saved address and mail service, then use Reset & Email Password to issue a new password.");
+        redirect('users.php?edit=' . $id);
+    }
+    flash('success', "$result The mail server accepted the temporary password email. Check the inbox or spam folder within 24 hours.");
+    redirect('users.php');
+}
+
 if (!function_exists('isAdminRoleName')) {
     function isAdminRoleName($roleName): bool
     {
@@ -54,13 +66,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             || strlen($email) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$roleId || (!$automaticPasswords && (!is_string($password) || strlen($password) < 8 || strlen($password) > 72 || str_contains($password, "\0")))) {
             $error = $automaticPasswords ? 'Complete all fields and use a valid email.' : 'Complete all fields. Use a valid email and a password with at least 8 characters.';
         } else {
-            $roleCheck = $pdo->prepare("SELECT id FROM roles WHERE id = ? LIMIT 1");
+            $roleCheck = $pdo->prepare("SELECT name FROM roles WHERE id = ? LIMIT 1");
             $roleCheck->execute([$roleId]);
 
             $emailCheck = $pdo->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
             $emailCheck->execute([$email]);
 
-            if (!$roleCheck->fetchColumn()) {
+            if (!($roleName = $roleCheck->fetchColumn())) {
                 $error = 'Please select a valid role.';
             } elseif ($emailCheck->fetchColumn()) {
                 $error = 'That email address is already registered.';
@@ -82,9 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 log_audit($pdo, $currentId, 'User created', 'Created account for ' . $email);
                 if ($credential !== null) {
-                    $credentialEmail = $email;
-                    require __DIR__ . '/../includes/temporary_password_receipt.php';
-                    return;
+                    email_account_password($accountId, $email, "$firstName $lastName", $roleName, $credential, false);
                 }
                 flash('success', 'User account created successfully.');
                 redirect('users.php');
@@ -100,10 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $pdo->beginTransaction();
         try {
-            $stmt = $pdo->prepare('SELECT email FROM users WHERE id = ? FOR UPDATE');
+            $stmt = $pdo->prepare('SELECT u.email, u.first_name, u.last_name, r.name AS role FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? FOR UPDATE');
             $stmt->execute([$target]);
-            $credentialEmail = $stmt->fetchColumn();
-            if (!$credentialEmail) {
+            $recipient = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$recipient) {
                 throw new DomainException('Account not found.');
             }
             $credential = issue_temporary_password($pdo, $target);
@@ -114,8 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('users.php');
         }
         log_audit($pdo, $currentId, 'Administrative password reset', 'User ' . $target);
-        require __DIR__ . '/../includes/temporary_password_receipt.php';
-        return;
+        email_account_password($target, $recipient['email'], trim($recipient['first_name'] . ' ' . $recipient['last_name']), $recipient['role'], $credential, true);
     }
 
     if (in_array($action, ['update', 'toggle'], true)) {
@@ -441,7 +450,7 @@ require __DIR__ . '/../includes/header.php';
             </div>
 
             <?php if ($automaticPasswords && !$isEditing): ?>
-                <p class="muted">A temporary password will be generated when the account is created.</p>
+                <p class="muted">We will email a temporary password to this address. Check it before creating the account.</p>
             <?php endif; ?>
 
             <label class="checkbox-label">
@@ -464,7 +473,7 @@ require __DIR__ . '/../includes/header.php';
                 <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
                 <input type="hidden" name="user_id" value="<?= (int) $editingId ?>">
                 <button class="btn secondary" name="action" value="reset_password"
-                        data-confirm="Replace this account's password?">Generate Reset Password</button>
+                        data-confirm="Invalidate the current password and email a new temporary password to the saved address?">Reset &amp; Email Password</button>
             </form>
         <?php endif; ?>
     </section>

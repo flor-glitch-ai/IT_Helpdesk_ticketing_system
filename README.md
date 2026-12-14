@@ -4,11 +4,11 @@ PHP, PDO MySQL, Apache, and vanilla JavaScript. The application has separate Emp
 
 ## Demonstration
 
-- Sign in as Admin to create an Employee with a temporary password. The Employee verifies the Gmail code, replaces the temporary password and signs in normally on subsequent visits.
+- Sign in as Admin to create an Employee with a temporary password. The Employee signs in with the emailed password, replaces the temporary password and signs in normally on subsequent visits.
 - Submit a text ticket as Employee, assign it as Admin, then reply and resolve it as IT Staff. The Employee can confirm resolution or reopen it.
 - As IT Staff, save a draft or submit an article for review. Admin can reject it with feedback or approve and publish it. Employees can search and read published articles only.
 
-See [role permissions](ROLE_PERMISSIONS.md), [verification results](TEST_REPORT.md) and [OTP setup](OTP_SETUP.md).
+See [role permissions](ROLE_PERMISSIONS.md), [verification results](TEST_REPORT.md) and [account email setup](ACCOUNT_EMAIL.md).
 
 ## Start the existing WSL checkout
 
@@ -23,10 +23,9 @@ Use the execution order and backup procedure in [DATABASE_MIGRATIONS.md](DATABAS
 
 | Variable | Value and requirement |
 | --- | --- |
-| `HELPDESK_REQUIRE_OTP` | `0` for first-time and reset verification only. Setting this to `1` also requires OTP for permanent passwords. See [OTP setup](OTP_SETUP.md). |
 | `HELPDESK_MAIL_FROM` | Notification jobs only. A valid sender address authorized by the configured PHP `mail()` transport. Configure SMTP through the host mail relay. |
 | `HELPDESK_KB_APPROVAL` | `1` after migrations 003 and 008. The repository schema check still expects the historical file metadata table. Imported legacy articles enter the Admin review queue. |
-| `HELPDESK_TEMP_PASSWORDS` | `1` after migrations 002, 004 and 007 and verified Gmail SMTP configuration. Temporary passwords always require OTP. Administrators see new temporary passwords on a one-time response and deliver them through an approved private channel. |
+| `HELPDESK_TEMP_PASSWORDS` | `1` after migrations 004 and 007 and verified Gmail SMTP configuration. Creation and Admin resets email a temporary password to the saved address. SMTP acceptance does not guarantee inbox delivery. If delivery fails, verify the saved email and SMTP configuration, then choose Reset & Email Password to invalidate the previous password and send a fresh one. |
 | `HELPDESK_TICKET_CONFIGURATION` | `1` after migration 005. Open **Admin → Settings** to configure categories and SLA targets. |
 | `HELPDESK_LOGIN_RATE_LIMIT` | `1` after migration 007. Enables account-and-IP and IP-only login throttling. |
 | `HELPDESK_SLA_WARNING_MINUTES` | Optional warning lead time for the SLA job. Defaults to 15 minutes. |

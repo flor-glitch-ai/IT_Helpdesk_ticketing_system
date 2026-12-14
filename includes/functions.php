@@ -240,8 +240,7 @@ function current_user(): ?array
 
     $now = time();
     $session = $_SESSION['user'];
-    if ((getenv('HELPDESK_REQUIRE_OTP') !== '1' || !empty($session['otp_verified']))
-        && $now - ($session['started_at'] ?? 0) <= 8 * 3600
+    if ($now - ($session['started_at'] ?? 0) <= 8 * 3600
         && $now - ($session['last_activity'] ?? 0) <= 30 * 60) {
         $stmt = db()->prepare("
             SELECT CONCAT(u.first_name, ' ', u.last_name) AS name, u.email, u.password, r.name AS role

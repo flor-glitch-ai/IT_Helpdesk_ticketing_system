@@ -2,7 +2,7 @@
 
 ## Final submission on rai
 
-- **Operational WSL Apache and VirtualBox MySQL.** The [authentication report](OTP_TEST_REPORT.md) records live Admin login, Gmail verification, mandatory password replacement, subsequent permanent login and ticket resolution. The later password UI was checked separately in an isolated browser preview.
+- **Account emails and sign-in.** See [isolated authentication results](ACCOUNT_EMAIL.md#verification).
 - **Ticket regression on isolated MySQL.** All three roles viewed and replied to a text ticket. Assignment, resolution, reopening, High priority, SLA deadline, notifications and history passed. File submissions returned 415 without creating attachment rows.
 - **Knowledge Base on isolated MySQL.** Drafts, submission, review, rejection feedback, revision, resubmission, direct Admin publishing, publication replacement and published-only Employee browsing passed. Role, ownership, CSRF and direct URL checks passed. File uploads returned 415 and the retired action returned 403. Chrome checked six views at 320, 768 and 1366 pixels, including preview scrolling, focus return and confirmation cancellation.
 - **Final operational checks.** Login and both Knowledge Base assets returned 200. Anonymous requests to all three Knowledge Base pages redirected to login. Both retired download endpoints returned 410 and a direct legacy upload path returned 403. The live database satisfies the committed Knowledge Base schema check.
@@ -11,19 +11,14 @@
 
 The earlier attachment results below describe retired functionality.
 
-Tests ran against synthetic data in a socket-only MariaDB 11.8.6 instance and local PHP 8.5.4 server. OTP mail was captured by a temporary local transport. It did not reach an external mailbox. Live Apache checks used read-only HTTP requests. No production migrations or operational record changes were made.
+Tests ran against synthetic data in a socket-only MariaDB 11.8.6 instance and local PHP 8.5.4 server. Live Apache checks used read-only HTTP requests. No production migrations or operational record changes were made.
 
 | ID | Role | Test | Expected | Actual | Result |
 | --- | --- | --- | --- | --- | --- |
-| AUTH-01 | All | Valid password and OTP | Role dashboard reachable after OTP | Admin, Staff and Employee dashboards returned 200 after verification | Pass |
-| AUTH-02 | Employee | Direct dashboard before OTP | Redirect to login | 302 to login | Pass |
-| AUTH-03 | Employee | Bad, expired and exhausted OTP | Reject and leave the session restricted | Rejected with a generic message | Pass |
-| AUTH-04 | Employee | Resend, cooldown and OTP reuse | Wait during cooldown, issue a fresh code afterward, reject reuse | Wait message, fresh captured mail, and redirect when reentering consumed verification route | Pass |
 | AUTH-05 | Anonymous | Excess sign-in requests | Limit credential attempts | Thirteenth request for the same account/IP returned 429 | Pass |
 | AUTH-06 | Admin / Employee | Generated password and first sign-in | Temporary password requires replacement before role access | Dashboard stayed restricted until password replacement | Pass |
 | AUTH-07 | Admin / Employee | Account deactivation | Existing authenticated request denied | Notification API changed to 401 after synthetic deactivation | Pass |
 | AUTH-08 | Admin | Logout | GET leaves the session intact. A token-bearing POST signs out. | Subsequent dashboard access redirected to login | Pass |
-| AUTH-09 | All | Real email relay and MySQL 8 staged OTP integration | Mail reaches configured accounts and completes sign-in | Mail tested only with the local collector | Blocked |
 | TICKET-01 | Employee | Create own ticket with a diagnostic attachment | Stored privately and downloadable by owner | Submission returned 302. The owner downloaded the fixture bytes. | Pass |
 | TICKET-02 | Employee | Another employee's ticket and file | Access denied | Ticket returned 404 and attachment returned 403 | Pass |
 | TICKET-03 | Employee / IT Staff | Queue filters and pagination endpoints | Filtered list renders within role scope | Query URLs returned 200. Browser pagination was outside this check. | Pass |
@@ -70,7 +65,6 @@ The operational schema was inspected read-only. The following write tests ran on
 | MYSQL-04 | Dependency failure and recovery | Out-of-order 008 failed with 1824. The correct order recovered the disposable schema. | Pass |
 | MYSQL-05 | Application on unmigrated schema | Three roles signed in. Fifteen pages opened, legacy attachment downloaded, and nullable notice remained visible. | Pass |
 | MYSQL-06 | Premature feature activation | Enabling Knowledge Base approval without its schema returned 503 for KB and its download route. The role dashboard remained available. | Pass |
-| MYSQL-07 | Authentication and private content on migrated schema | OTP collector, expiry, resend, attempt exhaustion, throttling, temporary password replacement, staff and Admin actions, and attachment restrictions passed. | Pass |
 | BROWSER-01 | Role-specific Knowledge Base DOM in Chrome | Staff saw the pending revision, Admin saw Approve and Publish, and Employee saw published content but no private revision body. Direct backend denial was tested separately. | Pass |
 | APACHE-01 | Scoped Apache syntax and access | Config test passed. Sensitive URLs returned 403. New and old login pages returned 200 on the isolated listener. | Pass |
 | APACHE-02 | Operational listener access | Live Apache returned 403 for repository, environment, configuration, SQL, backup, documentation and upload URLs. New and old login pages and new assets returned 200. | Pass |

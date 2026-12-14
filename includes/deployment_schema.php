@@ -4,7 +4,6 @@ declare(strict_types=1);
 function helpdesk_feature_schema(): array
 {
     return [
-        'HELPDESK_REQUIRE_OTP' => ['login_verification' => ['user_id', 'challenge', 'code_hash', 'expires_at', 'attempts_left', 'issued_at', 'window_start', 'issue_count']],
         'HELPDESK_TEMP_PASSWORDS' => ['user_temporary_passwords' => ['user_id', 'password_hash', 'expires_at']],
         'HELPDESK_LOGIN_RATE_LIMIT' => ['login_rate_limits' => ['bucket', 'window_started', 'attempt_count']],
         'HELPDESK_KB_APPROVAL' => [
@@ -58,7 +57,7 @@ function helpdesk_missing_columns(array $required, array $actual): array
 function helpdesk_enabled_web_schema(string $scriptName): array
 {
     $features = helpdesk_feature_schema();
-    $eligible = ['HELPDESK_REQUIRE_OTP', 'HELPDESK_TEMP_PASSWORDS', 'HELPDESK_LOGIN_RATE_LIMIT'];
+    $eligible = ['HELPDESK_TEMP_PASSWORDS', 'HELPDESK_LOGIN_RATE_LIMIT'];
     if (basename($scriptName) === 'knowledge_base.php') {
         $eligible[] = 'HELPDESK_KB_APPROVAL';
     }

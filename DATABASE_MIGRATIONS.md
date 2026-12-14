@@ -9,7 +9,7 @@ All ten migrations ran successfully on a separate socket-only MySQL Community Se
 | Order | Migration | Change | QA / live |
 | --- | --- | --- | --- |
 | 001 | `001_private_ticket_notes.sql` | Dedicated staff-only note table. The legacy comment table stays public to authorized ticket participants. | Applied / pending |
-| 002 | `002_login_verification.sql` | OTP challenge hashes, retry limits, issuance window and expiry. | Applied / pending |
+| 002 | `002_login_verification.sql` | Historical sign-in table. Retain existing records. No longer required for sign-in. | Applied / pending |
 | 003 | `003_knowledge_base_workflow.sql` | Articles, categories, revisions and review history. Legacy articles are copied as pending review. | Applied / pending |
 | 004 | `004_temporary_passwords.sql` | Temporary credential hashes and expiry. | Applied / pending |
 | 005 | `005_ticket_categories_and_sla.sql` | Managed categories and immutable per-ticket SLA deadline snapshots. | Applied / pending |
@@ -37,7 +37,7 @@ Use the exact VM commands in [DEPLOYMENT.md](DEPLOYMENT.md). The backup, its che
 
 - Internal notes and article drafts use separate tables, so legacy routes querying `ticket_comments` and `knowledge_base` cannot return them. Legacy articles remain in the old application's own reader. In the new workflow, review and publish them explicitly.
 - Ticket categories remain text on legacy ticket rows. Rename updates matching historical category labels in a transaction. Deactivation preserves labels and prevents new submissions from the new application. The old application may still submit a retired label.
-- Temporary credential issuance replaces the ordinary hash with an inaccessible random hash until the first password change. During this period the old application cannot sign in as that user. OTP, rate limits and session revalidation apply to the new application only. If both applications share users, use a separate database or retire legacy sign-in before relying on OTP as a deployment-wide control.
+- Temporary credential issuance replaces the ordinary hash with an inaccessible random hash until the first password change. During this period the old application cannot sign in as that user. Rate limits and session revalidation apply to the new application only.
 - Ticket and article file access has been retired. Preserve historical files and metadata in backups. Keep upload paths blocked. The repository schema check still expects the table from 008.
 - The SLA snapshot applies to newly created tickets with configured targets. No historical baseline or timing events are synthesized.
 
