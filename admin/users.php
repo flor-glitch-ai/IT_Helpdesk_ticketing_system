@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 log_audit($pdo, $currentId, 'User created', 'Created account for ' . $email);
                 if ($credential !== null) {
-                    email_account_password($accountId, $email, "$firstName $lastName", $roleName, $credential, false);
+                    email_account_password($accountId, $email, $firstName, $roleName, $credential, false);
                 }
                 flash('success', 'User account created successfully.');
                 redirect('users.php');
@@ -124,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('users.php');
         }
         log_audit($pdo, $currentId, 'Administrative password reset', 'User ' . $target);
-        email_account_password($target, $recipient['email'], trim($recipient['first_name'] . ' ' . $recipient['last_name']), $recipient['role'], $credential, true);
+        email_account_password($target, $recipient['email'], $recipient['first_name'], $recipient['role'], $credential, true);
     }
 
     if (in_array($action, ['update', 'toggle'], true)) {

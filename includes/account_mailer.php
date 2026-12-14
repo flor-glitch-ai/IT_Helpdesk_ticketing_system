@@ -33,37 +33,51 @@ function send_temporary_password_email(
         return account_mail_failure('administrator_address');
     }
     $label = ['admin' => 'Administrator', 'it_staff' => 'IT Staff', 'user' => 'Employee'][strtolower($role)] ?? $role;
+    $brand = 'IT Help Desk Ticketing Management System';
     if ($reset) {
         $subject = 'IT Help Desk | Administrator password reset';
-        $heading = 'Your password has been reset';
-        $message = 'An administrator reset your password. Your previous password no longer works.';
+        $heading = 'Password Reset Successful';
+        $message = 'An administrator reset your password. Your previous password is no longer valid.';
+        $button = 'Sign In to Your Account';
+        $passwordLabel = 'New temporary password';
         $warning = 'If you did not request this reset, contact your administrator immediately.';
     } else {
         $subject = 'Welcome to IT Help Desk';
-        $heading = 'Welcome to your account';
-        $message = 'Your IT Help Desk account has been created. Use the details below for your first sign-in.';
+        $heading = 'Welcome to Your New Workspace';
+        $message = 'Your IT Help Desk account is ready. Use the details below to sign in for the first time.';
+        $button = 'Access Your Account';
+        $passwordLabel = 'Temporary password';
         $warning = 'If you were not expecting this account, contact your administrator.';
     }
-    $instructions = 'Sign in within 24 hours. You must replace this temporary password with a new password of at least 8 characters before accessing your dashboard.';
-    $footer = 'Automated message from IT Help Desk. Never share your password or forward this email.';
+    $instructions = 'Sign in within 24 hours. Before you can access your dashboard, you must replace this password with one that has at least 8 characters.';
+    $tagline = 'Secure. Reliable. Connected.';
+    $notice = 'This is an automated system-generated email.';
+    $copyright = "\u{00A9} 2026 $brand.";
     $plain = <<<TEXT
-    IT Help Desk
+    $brand
+
     $heading
 
     Hello $name,
 
     $message
+
     Registered email: $email
-    Role: $label
-    Temporary password: $temporary
+    Account role: $label
+    $passwordLabel: $temporary
+
+    $button: $url
 
     $instructions
-    Sign In: $url
+    Never share your password.
 
     $warning
     Administrator: $contact
 
-    $footer
+    IT HELP DESK
+    $tagline
+    $notice
+    $copyright
     TEXT;
 
     [$name, $emailHtml, $label, $secret, $link, $admin] = array_map(
@@ -72,26 +86,55 @@ function send_temporary_password_email(
     );
     $html = <<<HTML
     <!doctype html>
-    <html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-    <body style="margin:0;background:#edf2f7">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#edf2f7">
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>$heading</title>
+    </head>
+    <body style="margin:0;padding:0;background-color:#f1f4f8">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f1f4f8">
     <tr><td align="center" style="padding:24px 10px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;font:15px/1.55 Arial,sans-serif;color:#263f56">
-    <tr><td style="background:#10263e;color:#fff;padding:18px 24px;font-size:19px;font-weight:bold">IT Help Desk</td></tr>
-    <tr><td style="padding:24px;word-break:break-word">
-    <h1 style="font-size:23px;line-height:1.25;color:#10263e;margin:0 0 18px">$heading</h1>
-    <p>Hello $name,</p><p>$message</p>
-    <p><b>Registered email</b><br>$emailHtml<br><b>Role</b> &nbsp; $label</p>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-    <td style="padding:14px;background:#edf5ff;border-left:4px solid #32669b;color:#10263e">
-    <b>Temporary password</b><br><code style="font:16px/1.6 monospace;word-break:break-all">$secret</code></td>
-    </tr></table>
-    <p>$instructions</p>
-    <a href="$link" style="display:inline-block;background:#10263e;color:#fff;padding:12px 30px;border-radius:6px;text-decoration:none;font-weight:bold">Sign In</a>
-    <p style="margin:22px 0 0">$warning<br>Administrator: <a style="color:#21578d" href="mailto:$admin">$admin</a></p>
+      <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff"
+             style="max-width:600px;table-layout:fixed;border:1px solid #dce4ed;border-radius:16px;border-spacing:0">
+        <tr><td bgcolor="#10263e" style="padding:23px 6%;border-radius:15px 15px 0 0;border-bottom:4px solid #3989ef;color:#ffffff;font-family:'Segoe UI',Arial,sans-serif">
+          <div style="font-size:21px;line-height:26px;font-weight:700">IT Help Desk</div>
+          <div style="font-size:13px;line-height:20px;color:#c2d4e9">Ticketing Management System</div>
+        </td></tr>
+        <tr><td style="padding:30px 6%;font-family:'Segoe UI',Arial,sans-serif;font-size:15px;line-height:23px;color:#344b62;overflow-wrap:anywhere;word-break:break-word">
+          <h1 style="margin:0 0 20px;font-size:26px;line-height:32px;font-weight:700;color:#10263e">$heading</h1>
+          <p style="margin:0 0 6px;font-weight:600;color:#10263e">Hello $name,</p>
+          <p style="margin:0 0 20px">$message</p>
+          <p style="margin:0 0 4px">Registered email &nbsp; <strong style="color:#10263e;display:inline-block;max-width:100%;word-break:break-all">$emailHtml</strong></p>
+          <p style="margin:0 0 18px">Account role &nbsp; <strong style="color:#10263e">$label</strong></p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed">
+            <tr><td bgcolor="#edf5ff" style="padding:15px 16px;border:1px solid #cee3fb;border-radius:9px">
+              <div style="font:600 13px/20px 'Segoe UI',Arial,sans-serif;color:#235585">$passwordLabel</div>
+              <code style="font:bold 16px/25px Consolas,'Courier New',monospace;color:#10263e;word-break:break-all">$secret</code>
+            </td></tr>
+          </table>
+          <p style="margin:16px 0 20px;font-size:14px;line-height:21px">$instructions Never share your password.</p>
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+            <tr><td align="center" bgcolor="#175bb5" style="border-radius:8px;mso-padding-alt:13px 22px">
+              <a href="$link" style="display:inline-block;padding:13px 22px;color:#ffffff;font:bold 15px/20px 'Segoe UI',Arial,sans-serif;text-decoration:none">$button</a>
+            </td></tr>
+          </table>
+          <p style="margin:24px 0 0;padding-top:18px;border-top:1px solid #e2e8f0;font-size:13px;line-height:20px;color:#50657a">
+            $warning<br>Administrator &nbsp; <a href="mailto:$admin" style="color:#175bb5;display:inline-block;max-width:100%;word-break:break-all">$admin</a>
+          </p>
+        </td></tr>
+        <tr><td bgcolor="#10263e" align="center" style="padding:22px 5%;border-radius:0 0 15px 15px;color:#c2d4e9;font:12px/19px 'Segoe UI',Arial,sans-serif">
+          <div style="color:#ffffff;font-size:14px;font-weight:700;letter-spacing:1.5px">IT HELP DESK</div>
+          <div style="margin:3px 0 12px;color:#dfebfa;font-size:13px">$tagline</div>
+          $notice<br>$copyright
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
     </td></tr>
-    <tr><td style="border-top:1px solid #dce4ec;padding:16px 24px;color:#52667a;font-size:13px">$footer</td></tr>
-    </table></td></tr></table></body></html>
+    </table>
+    </body>
+    </html>
     HTML;
     return send_helpdesk_email($email, $subject, $html, $plain);
 }
